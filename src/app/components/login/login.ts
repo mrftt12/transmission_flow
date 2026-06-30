@@ -24,8 +24,8 @@ import { AuthService } from '../../services/auth.service';
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/>
             </svg>
           </div>
-          <h1 class="text-2xl font-bold text-white uppercase tracking-wider">ElectriSim</h1>
-          <p class="text-xs text-[#4f98a3]/80 uppercase tracking-widest mt-1">Ece Transmission Network Analytics</p>
+          <h1 class="text-2xl font-bold text-white uppercase tracking-wider">Power System</h1>
+          <p class="text-xs text-[#4f98a3]/80 uppercase tracking-widest mt-1">Transmission Planning Tools</p>
         </div>
 
         @if (errorMsg()) {

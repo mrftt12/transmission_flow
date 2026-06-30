@@ -1,5 +1,6 @@
 import { Component, ElementRef, OnInit, OnDestroy, ViewChild, ChangeDetectionStrategy, signal, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { MatIconModule } from '@angular/material/icon';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ProjectService } from '../../services/project.service';
@@ -17,6 +18,10 @@ interface GoogleMapInstance {
   setZoom(z: number): void;
   setTilt(t: number): void;
   setCenter(coords: { lat: number; lng: number }): void;
+  addListener(event: string, callback: () => void): void;
+  getRenderingType?(): string;
+  setMapTypeId(id: string): void;
+  setOptions(options: unknown): void;
 }
 
 interface WebGLOverlayViewInstance {
@@ -219,7 +224,7 @@ const ANCHOR_LNG = -117.863;
 @Component({
   selector: 'app-spatial-view',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, MatIconModule],
   template: `
     <div class="w-full h-full relative" id="spatial-root-element">
       <!-- 3D Spatial Canvas Holder -->
@@ -239,6 +244,52 @@ const ANCHOR_LNG = -117.863;
           <div class="text-xs text-gray-500 italic">Hover 3D elements to inspect geospatial assets...</div>
         }
       </div>
+
+      <!-- Basemap Selector at bottom right (expandable) -->
+      @if (mapInitialized()) {
+        <div class="absolute bottom-6 right-6 z-10 flex flex-col items-end gap-2 font-sans select-none">
+          @if (basemapMenuOpen()) {
+            <div class="flex gap-1.5 p-1.5 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/30 shadow-2xl transition-all duration-300 transform scale-100 origin-bottom-right">
+              <button (click)="setBasemap('dark')" 
+                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
+                         (currentBasemap() === 'dark' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
+                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">dark_mode</mat-icon>
+                <span>Dark</span>
+              </button>
+              <button (click)="setBasemap('light')" 
+                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
+                         (currentBasemap() === 'light' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
+                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">light_mode</mat-icon>
+                <span>Light</span>
+              </button>
+              <button (click)="setBasemap('satellite')" 
+                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
+                         (currentBasemap() === 'satellite' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
+                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">satellite</mat-icon>
+                <span>Satellite</span>
+              </button>
+              <button (click)="setBasemap('terrain')" 
+                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
+                         (currentBasemap() === 'terrain' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
+                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">terrain</mat-icon>
+                <span>Terrain</span>
+              </button>
+              
+              <!-- Close/collapse button inside the menu -->
+              <button (click)="basemapMenuOpen.set(false)" class="p-1.5 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg cursor-pointer flex items-center justify-center">
+                <mat-icon class="text-[14px] w-3.5 h-3.5 flex items-center justify-center">close</mat-icon>
+              </button>
+            </div>
+          } @else {
+            <!-- Compact collapsed button -->
+            <button (click)="basemapMenuOpen.set(true)" 
+              class="p-2.5 bg-[#12161B]/95 backdrop-blur-md rounded-full border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-xl text-gray-300 hover:text-white hover:scale-105 transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5">
+              <mat-icon class="text-[18px] w-[18px] h-[18px] flex items-center justify-center animate-pulse">layers</mat-icon>
+              <span class="text-[10px] uppercase tracking-wider font-semibold pr-1">Basemap</span>
+            </button>
+          }
+        </div>
+      }
 
       <!-- Control hints overlay at top right -->
       <div class="absolute top-20 right-6 p-3 bg-[#12161B]/80 backdrop-blur-md rounded-lg border border-gray-800 text-[9px] font-mono text-gray-400 z-10 select-none flex flex-col gap-1.5">
@@ -271,6 +322,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   hoveredAssetSubtype = signal<string | null>(null);
   hoveredAssetId = signal<string | null>(null);
 
+  // Basemap selector states
+  mapInitialized = signal<boolean>(false);
+  currentBasemap = signal<string>('dark');
+  basemapMenuOpen = signal<boolean>(false);
+
   // Map and ThreeJS instances
   private map: GoogleMapInstance | null = null;
   private webglOverlay: WebGLOverlayViewInstance | null = null;
@@ -280,6 +336,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private controls: OrbitControls | null = null;
   private animationFrameId: number | null = null;
   private rootGroup!: THREE.Group;
+  private contentGroup!: THREE.Group;
   private raycaster = new THREE.Raycaster();
   private mouse = new THREE.Vector2();
   private resizeObserver: ResizeObserver | null = null;
@@ -289,6 +346,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private pulseObjects: THREE.Mesh[] = [];
   private warningLights: THREE.Mesh[] = [];
   private hoverableMeshesMap = new Map<THREE.Object3D, InfrastructureAsset>();
+  private isWebGLActive = false;
 
   ngOnInit() {
     // Delay initialization slightly to ensure container is fully dimensioned
@@ -364,7 +422,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     }
 
     const script = document.createElement('script');
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${key}&v=weekly&libraries=geometry`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${key}&v=weekly&libraries=geometry&map_ids=DEMO_MAP_ID,6ff521ff117830d6`;
     script.async = true;
     script.defer = true;
     script.onload = () => {
@@ -377,7 +435,18 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     document.head.appendChild(script);
   }
 
-  private initializeGoogleMap() {
+  private initializeGoogleMap(initialBasemap = this.currentBasemap()) {
+    // 0. Clean up previous map and overlay instances if they exist
+    if (this.webglOverlay) {
+      try {
+        this.webglOverlay.setMap(null);
+      } catch (e) {
+        console.warn('Error clearing WebGL overlay during re-init:', e);
+      }
+      this.webglOverlay = null;
+    }
+    this.map = null;
+
     const container = this.canvasHolder.nativeElement;
     container.innerHTML = '';
 
@@ -386,6 +455,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     mapElement.style.height = '100%';
     container.appendChild(mapElement);
 
+    // Determine correct Map ID based on selected basemap
+    // Cyber Dark -> '6ff521ff117830d6' (Standard Google vector dark map ID)
+    // Light, satellite, terrain -> 'DEMO_MAP_ID' (Standard Google vector light map ID)
+    const mapId = initialBasemap === 'dark' ? '6ff521ff117830d6' : 'DEMO_MAP_ID';
+    const mapTypeId = 
+      initialBasemap === 'satellite' ? 'hybrid' : 
+      initialBasemap === 'terrain' ? 'terrain' : 'roadmap';
+
     // Create the Vector Google Map centered dynamically
     const anchor = this.getAnchor();
     const mapOptions = {
@@ -393,19 +470,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       zoom: anchor.zoom,
       heading: 40,
       tilt: 55,
-      mapId: 'DEMO_MAP_ID', // DEMO_MAP_ID supports vector maps & WebGL rendering
+      mapId: mapId, 
+      mapTypeId: mapTypeId,
+      renderingType: 'VECTOR', // Force vector map mode for WebGLOverlayView support
       disableDefaultUI: true,
-      backgroundColor: '#0F1216',
-      styles: [
-        { elementType: 'geometry', stylers: [{ color: '#1a1f26' }] },
-        { elementType: 'labels.text.stroke', stylers: [{ color: '#12161b' }] },
-        { elementType: 'labels.text.fill', stylers: [{ color: '#7a8a99' }] },
-        { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#2c3540' }] },
-        { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-        { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#13161a' }] },
-        { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#556573' }] },
-        { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#090b0d' }] }
-      ]
+      backgroundColor: '#0F1216'
     };
 
     const customWindow = window as unknown as { google: { maps: GoogleMapsAPI } };
@@ -428,6 +497,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.rootGroup = new THREE.Group();
     this.scene.add(this.rootGroup);
 
+    // Set WebGL active flag before model building so contentGroup gets the correct rotation
+    this.isWebGLActive = true;
+
     // Build the procedurally constructed grid model inside rootGroup
     this.buildGeospatialGridModel();
 
@@ -435,7 +507,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.webglOverlay = new mapsAPI.WebGLOverlayView();
 
     this.webglOverlay.onAdd = () => {
-      // Setup elements if needed
+      this.isWebGLActive = true;
     };
 
     this.webglOverlay.onContextRestored = ({ gl }: { gl: WebGLRenderingContext }) => {
@@ -449,19 +521,36 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     };
 
     this.webglOverlay.onDraw = ({ transformer }: { transformer: GoogleMapTransformer }) => {
-      // 1. Update Camera Projection from Google Maps coordinates
-      const matrix = transformer.getViewProjectionMatrix();
-      this.camera.projectionMatrix.fromArray(matrix);
+      try {
+        // Defensive guard against missing WebGL projection methods in certain configurations / fallbacks
+        if (!transformer || typeof transformer.getViewProjectionMatrix !== 'function') {
+          throw new Error('Required WebGL projection methods are not available on the transformer.');
+        }
 
-      // 2. Position our root scene anchor group at the real geospatial center coordinates
-      const anchor = this.getAnchor();
-      const anchorMatrix = transformer.fromLatLngAltitude({
-        lat: anchor.lat,
-        lng: anchor.lng,
-        altitude: 0
-      });
-      this.rootGroup.matrixAutoUpdate = false;
-      this.rootGroup.matrix.fromArray(anchorMatrix);
+        // 1. Update Camera Projection from Google Maps view-projection matrix
+        const matrix = transformer.getViewProjectionMatrix();
+        if (!matrix || matrix.length < 16) {
+          throw new Error('Invalid view projection matrix returned.');
+        }
+        this.camera.projectionMatrix.fromArray(matrix);
+
+        // 2. Position our root scene anchor group in WebGL coordinates
+        const anchor = this.getAnchor();
+        const anchorMatrix = transformer.fromLatLngAltitude({
+          lat: anchor.lat,
+          lng: anchor.lng,
+          altitude: 0
+        });
+        if (anchorMatrix && anchorMatrix.length >= 16) {
+          this.rootGroup.matrixAutoUpdate = false;
+          this.rootGroup.matrix.fromArray(anchorMatrix);
+        } else {
+          throw new Error('Invalid anchor matrix returned.');
+        }
+      } catch (err) {
+        console.warn('Google Maps WebGL projection failed:', err);
+        return;
+      }
 
       // 3. Update animations
       const time = Date.now() * 0.001;
@@ -495,6 +584,38 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Enable Raycasting on Map Canvas click/move
     this.setupMapRaycasting(mapElement);
+    
+    // Set map initialized state for basemap selector
+    this.mapInitialized.set(true);
+  }
+
+  /**
+   * Sets the active basemap type and updates map options and styles accordingly
+   */
+  setBasemap(type: string) {
+    if (!this.map) return;
+    const previous = this.currentBasemap();
+    if (previous === type) return;
+
+    this.currentBasemap.set(type);
+
+    // Since 'dark' uses a different mapId ('6ff521ff117830d6') than 'light'/'satellite'/'terrain' ('DEMO_MAP_ID'),
+    // we need to re-initialize the Google Map instance to switch between map IDs.
+    const prevNeedsDarkId = (previous === 'dark');
+    const nextNeedsDarkId = (type === 'dark');
+
+    if (prevNeedsDarkId !== nextNeedsDarkId) {
+      this.initializeGoogleMap(type);
+    } else {
+      // Just change mapTypeId (no map recreation needed!)
+      if (type === 'satellite') {
+        this.map.setMapTypeId('hybrid');
+      } else if (type === 'terrain') {
+        this.map.setMapTypeId('terrain');
+      } else {
+        this.map.setMapTypeId('roadmap');
+      }
+    }
   }
 
   /**
@@ -563,6 +684,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     // Root Group
     this.rootGroup = new THREE.Group();
     this.scene.add(this.rootGroup);
+
+    // Set WebGL active flag to false for standalone rendering
+    this.isWebGLActive = false;
 
     // Build model
     this.buildGeospatialGridModel();
@@ -733,6 +857,16 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
    * Procedurally builds complete highly detailed 3D grids inside rootGroup.
    */
   private buildGeospatialGridModel() {
+    // Instantiate Content Group for coordinate layout adjustments
+    this.contentGroup = new THREE.Group();
+    if (this.isWebGLActive) {
+      // Rotate 90 degrees around X-axis to map Three.js Y-Up coordinates to Google Maps Z-Up (ENU) coordinates
+      this.contentGroup.rotation.x = Math.PI / 2;
+    } else {
+      this.contentGroup.rotation.x = 0;
+    }
+    this.rootGroup.add(this.contentGroup);
+
     const assets = this.getAssets();
     assets.filter(a => a.class !== 'power_line' && a.class !== 'cable').forEach((asset) => {
       const group = new THREE.Group();
@@ -772,7 +906,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
             this.hoverableMeshesMap.set(child, asset);
           }
         });
-        this.rootGroup.add(group);
+        this.contentGroup.add(group);
       }
     });
 
@@ -1127,7 +1261,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       const geom = new THREE.BufferGeometry().setFromPoints(points);
 
       const lineMesh = new THREE.Line(geom, wireMat);
-      this.rootGroup.add(lineMesh);
+      this.contentGroup.add(lineMesh);
 
       // Add small animated electron pulse particle traveling along the conductor curve
       const pulseGeo = new THREE.SphereGeometry(0.15, 8, 8);
@@ -1143,7 +1277,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       const pulsePt = curve.getPoint(tSeed);
       pulse.position.copy(pulsePt);
 
-      this.rootGroup.add(pulse);
+      this.contentGroup.add(pulse);
 
       // Register animation handler in pulse loop
       let animProgress = tSeed;
