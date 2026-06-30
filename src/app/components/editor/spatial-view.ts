@@ -17,6 +17,9 @@ interface GoogleMapInstance {
   panTo(coords: { lat: number; lng: number }): void;
   setZoom(z: number): void;
   setTilt(t: number): void;
+  getTilt(): number;
+  setHeading(h: number): void;
+  getHeading(): number;
   setCenter(coords: { lat: number; lng: number }): void;
   addListener(event: string, callback: () => void): void;
   getRenderingType?(): string;
@@ -294,8 +297,8 @@ const ANCHOR_LNG = -117.863;
       <!-- Control hints overlay at top right -->
       <div class="absolute top-20 right-6 p-3 bg-[#12161B]/80 backdrop-blur-md rounded-lg border border-gray-800 text-[9px] font-mono text-gray-400 z-10 select-none flex flex-col gap-1.5">
         <div class="font-bold text-gray-300 uppercase text-[8px] tracking-wider mb-0.5">Navigation</div>
-        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left Click + Drag</span> Rotate Camera</div>
-        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Right Click + Drag</span> Pan Scene</div>
+        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left Click + Drag</span> Pan Scene</div>
+        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Right Click + Drag</span> Rotate Camera</div>
         <div class="flex items-center gap-1.5"><span class="text-white font-bold">Scroll Wheel</span> Zoom In/Out</div>
       </div>
     </div>
@@ -523,31 +526,30 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.webglOverlay.onDraw = ({ transformer }: { transformer: GoogleMapTransformer }) => {
       try {
         // Defensive guard against missing WebGL projection methods in certain configurations / fallbacks
-        if (!transformer || typeof transformer.getViewProjectionMatrix !== 'function') {
+        if (!transformer || typeof transformer.fromLatLngAltitude !== 'function') {
           throw new Error('Required WebGL projection methods are not available on the transformer.');
         }
 
-        // 1. Update Camera Projection from Google Maps view-projection matrix
-        const matrix = transformer.getViewProjectionMatrix();
+        // 1. Update Camera Projection from Google Maps coordinates
+        // Following the maps-platform-101-webgl codelab pattern: setting camera projectionMatrix directly using fromLatLngAltitude at the anchor coordinate
+        const anchor = this.getAnchor();
+        const matrix = transformer.fromLatLngAltitude({
+          lat: anchor.lat,
+          lng: anchor.lng,
+          altitude: 0
+        });
         if (!matrix || matrix.length < 16) {
           throw new Error('Invalid view projection matrix returned.');
         }
         this.camera.projectionMatrix.fromArray(matrix);
 
-        // 2. Position our root scene anchor group in WebGL coordinates
-        const anchor = this.getAnchor();
-        const anchorMatrix = transformer.fromLatLngAltitude({
-          lat: anchor.lat,
-          lng: anchor.lng,
-          altitude: 0
-        });
-        if (anchorMatrix && anchorMatrix.length >= 16) {
-          this.rootGroup.matrixAutoUpdate = false;
-          this.rootGroup.matrix.fromArray(anchorMatrix);
-          this.rootGroup.updateMatrixWorld(true);
-        } else {
-          throw new Error('Invalid anchor matrix returned.');
-        }
+        // 2. Position our root scene anchor group relative to the origin (0, 0, 0)
+        // Since fromLatLngAltitude has the anchor as origin, (0,0,0) in Three.js corresponds exactly to the anchor coords!
+        this.rootGroup.matrixAutoUpdate = true;
+        this.rootGroup.position.set(0, 0, 0);
+        this.rootGroup.rotation.set(0, 0, 0);
+        this.rootGroup.scale.set(1, 1, 1);
+        this.rootGroup.updateMatrix();
       } catch (err) {
         console.warn('Google Maps WebGL projection failed:', err);
         return;
@@ -585,6 +587,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Enable Raycasting on Map Canvas click/move
     this.setupMapRaycasting(mapElement);
+    this.setupMapCameraControls(mapElement);
     
     // Set map initialized state for basemap selector
     this.mapInitialized.set(true);
@@ -651,6 +654,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.controls.maxPolarAngle = Math.PI / 2.1; // Limit below ground plane
     this.controls.minDistance = 20;
     this.controls.maxDistance = 1000;
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.ROTATE
+    };
 
     // Add ambient and directional lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
@@ -1232,9 +1240,10 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
     const conductorSpacing = line.class === 'power_line' ? 4.5 : 0; // horizontal separation
     const wireMat = new THREE.LineBasicMaterial({
-      color: line.class === 'power_line' ? 0xFF8A00 : 0x22DAE3, // glowing warm color for high voltage, blue for local distribution
+      color: 0x39FF14, // Neon/bright green for all power lines as requested
       transparent: true,
-      opacity: 0.65
+      opacity: 0.85,    // higher opacity to make lines look brighter and thicker
+      linewidth: 3      // thicker line attribute
     });
 
     for (let c = 0; c < numConductors; c++) {
@@ -1265,11 +1274,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       this.contentGroup.add(lineMesh);
 
       // Add small animated electron pulse particle traveling along the conductor curve
-      const pulseGeo = new THREE.SphereGeometry(0.15, 8, 8);
+      const pulseGeo = new THREE.SphereGeometry(0.25, 8, 8); // slightly larger for thickness perception
       const pulseMat = new THREE.MeshBasicMaterial({
-        color: line.class === 'power_line' ? 0xFFBB44 : 0x33FFFF,
+        color: 0xCCFF00, // Bright lime-green/yellow pulse to contrast nicely with the green wire
         transparent: true,
-        opacity: 0.9
+        opacity: 0.95
       });
       const pulse = new THREE.Mesh(pulseGeo, pulseMat);
       
@@ -1319,6 +1328,71 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     };
 
     mapElement.addEventListener('mousemove', handleMouseMove);
+  }
+
+  private setupMapCameraControls(mapElement: HTMLElement) {
+    if (typeof window === 'undefined') return;
+
+    let isRotating = false;
+    let startX = 0;
+    let startY = 0;
+    let startHeading = 0;
+    let startTilt = 0;
+
+    // Prevent context menu
+    mapElement.addEventListener('contextmenu', (e: MouseEvent) => {
+      e.preventDefault();
+    }, true);
+
+    mapElement.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (e.button === 2) { // Right click
+        isRotating = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        if (this.map) {
+          startHeading = this.map.getHeading() || 0;
+          startTilt = this.map.getTilt() || 0;
+        }
+        try {
+          mapElement.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore pointer capture errors in non-supported environments
+        }
+        e.stopPropagation();
+      }
+    }, true);
+
+    mapElement.addEventListener('pointermove', (e: PointerEvent) => {
+      if (isRotating) {
+        e.stopPropagation();
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (this.map) {
+          const headingSensitivity = 0.25;
+          const tiltSensitivity = 0.15;
+          const nextHeading = (startHeading + dx * headingSensitivity) % 360;
+          const nextTilt = Math.min(85, Math.max(0, startTilt - dy * tiltSensitivity));
+          this.map.setHeading(nextHeading);
+          this.map.setTilt(nextTilt);
+        }
+      }
+    }, true);
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (isRotating) {
+        e.stopPropagation();
+        isRotating = false;
+        try {
+          mapElement.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore pointer release errors in non-supported environments
+        }
+      }
+    };
+
+    mapElement.addEventListener('pointerup', handlePointerUp, true);
+    mapElement.addEventListener('pointercancel', handlePointerUp, true);
   }
 
   private onMouseMove = (event: MouseEvent) => {

@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, effect } from '@angular/core';
+import { Component, inject, signal, computed, effect, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -171,17 +171,35 @@ import { SpatialViewComponent } from './spatial-view';
             </p>
           </div>
 
+          <!-- SLD Navigation Guide / Control overlay at top-right of the canvas (only if viewMode is sld) -->
+          <div class="absolute top-4 right-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] text-gray-400 select-none">
+            <div class="font-bold text-gray-300 uppercase text-[8px] tracking-wider">SLD NAVIGATION</div>
+            <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left/Right Click + Drag</span> Pan Canvas</div>
+            <div class="flex items-center gap-1.5"><span class="text-white font-bold">Scroll Wheel</span> Zoom In/Out</div>
+            <div class="flex items-center gap-1.5 mt-1 border-t border-gray-800 pt-1.5">
+              <button (click)="zoomSld(1.2)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">+</button>
+              <button (click)="zoomSld(0.8)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">-</button>
+              <button (click)="resetSldView()" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer text-[8px]">Reset</button>
+              <span class="ml-auto text-white font-bold">{{ (sldZoom() * 100).toFixed(0) }}%</span>
+            </div>
+          </div>
+
           <!-- Interactive Power Grid SVG -->
           <svg 
             #canvasSvg 
-            class="w-full h-full cursor-crosshair focus:outline-none"
+            class="w-full h-full cursor-crosshair focus:outline-none overflow-hidden"
             (mousemove)="onCanvasMouseMove($event)"
             (mouseup)="onCanvasMouseUp()"
+            (mousedown)="onCanvasMouseDown($event)"
+            (mouseleave)="onCanvasMouseLeave()"
+            (wheel)="$event.preventDefault(); onCanvasWheel($event)"
             (click)="onCanvasClick($event)"
             (keydown)="onCanvasKeyDown($event)"
             tabindex="0"
             aria-label="Power Grid Interactive Canvas"
           >
+            <!-- A wrapper <g> to apply zoom and translate transforms -->
+            <g [attr.transform]="'translate(' + sldPanX() + ',' + sldPanY() + ') scale(' + sldZoom() + ')'">
             
             <!-- Grid Lines Connections -->
             @for (line of activeData().lines; track line.id) {
@@ -362,6 +380,7 @@ import { SpatialViewComponent } from './spatial-view';
                 stroke-dasharray="4,4"
               />
             }
+            </g>
           </svg>
           } @else {
             <!-- Beautiful High-Fidelity 3D Spatial Maps View (Google Maps + WebGL + ThreeJS) -->
@@ -773,9 +792,19 @@ import { SpatialViewComponent } from './spatial-view';
   styles: []
 })
 export class EditorComponent {
+  @ViewChild('canvasSvg') canvasSvg!: ElementRef<SVGElement>;
+
   authService = inject(AuthService);
   projectService = inject(ProjectService);
   private router = inject(Router);
+
+  // SLD Pan & Zoom States
+  sldPanX = signal<number>(0);
+  sldPanY = signal<number>(0);
+  sldZoom = signal<number>(1.0);
+  isPanning = signal<boolean>(false);
+  panStartX = 0;
+  panStartY = 0;
 
   // States
   activeTool = signal<'pointer' | 'bus' | 'generator' | 'load' | 'line' | 'transformer'>('pointer');
@@ -918,17 +947,46 @@ export class EditorComponent {
     if (this.activeTool() !== 'pointer') return;
     event.stopPropagation();
     this.draggedBus.set(bus);
-    this.dragOffsetX = event.clientX - bus.x;
-    this.dragOffsetY = event.clientY - bus.y;
+    
+    // Get mouse coordinate in grid space
+    const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
+    const mouseGridX = (event.clientX - rect.left - this.sldPanX()) / this.sldZoom();
+    const mouseGridY = (event.clientY - rect.top - this.sldPanY()) / this.sldZoom();
+    
+    this.dragOffsetX = mouseGridX - bus.x;
+    this.dragOffsetY = mouseGridY - bus.y;
+  }
+
+  onCanvasMouseDown(event: MouseEvent) {
+    // If middle mouse, right mouse, or clicking the empty canvas when pointer tool is active
+    if (event.button === 1 || event.button === 2 || (this.activeTool() === 'pointer' && event.target === event.currentTarget)) {
+      this.isPanning.set(true);
+      this.panStartX = event.clientX - this.sldPanX();
+      this.panStartY = event.clientY - this.sldPanY();
+      
+      if (event.button === 2) {
+        event.preventDefault();
+      }
+    }
   }
 
   onCanvasMouseMove(event: MouseEvent) {
-    const rect = (event.currentTarget as SVGElement).getBoundingClientRect();
-    const x = Math.round(event.clientX - rect.left);
-    const y = Math.round(event.clientY - rect.top);
+    const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
+    const screenX = event.clientX - rect.left;
+    const screenY = event.clientY - rect.top;
+    
+    // Convert to grid space
+    const gridX = Math.round((screenX - this.sldPanX()) / this.sldZoom());
+    const gridY = Math.round((screenY - this.sldPanY()) / this.sldZoom());
 
-    this.mouseX.set(x);
-    this.mouseY.set(y);
+    this.mouseX.set(gridX);
+    this.mouseY.set(gridY);
+
+    if (this.isPanning()) {
+      this.sldPanX.set(event.clientX - this.panStartX);
+      this.sldPanY.set(event.clientY - this.panStartY);
+      return;
+    }
 
     // Relocate dragged Bus
     const dragged = this.draggedBus();
@@ -939,8 +997,8 @@ export class EditorComponent {
           if (b.id === dragged.id) {
             return {
               ...b,
-              x: Math.round(event.clientX - this.dragOffsetX),
-              y: Math.round(event.clientY - this.dragOffsetY)
+              x: Math.round(gridX - this.dragOffsetX),
+              y: Math.round(gridY - this.dragOffsetY)
             };
           }
           return b;
@@ -954,10 +1012,68 @@ export class EditorComponent {
   }
 
   onCanvasMouseUp() {
+    if (this.isPanning()) {
+      this.isPanning.set(false);
+    }
     if (this.draggedBus()) {
       this.draggedBus.set(null);
       this.projectService.saveActiveProject();
     }
+  }
+
+  onCanvasMouseLeave() {
+    if (this.isPanning()) {
+      this.isPanning.set(false);
+    }
+  }
+
+  onCanvasWheel(event: WheelEvent) {
+    const zoomFactor = 1.1;
+    const direction = event.deltaY < 0 ? 1 : -1;
+    
+    const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+
+    const oldZoom = this.sldZoom();
+    let newZoom = direction > 0 ? oldZoom * zoomFactor : oldZoom / zoomFactor;
+    
+    // Limit zoom level
+    newZoom = Math.min(5, Math.max(0.2, newZoom));
+
+    const px = mouseX - (mouseX - this.sldPanX()) * (newZoom / oldZoom);
+    const py = mouseY - (mouseY - this.sldPanY()) * (newZoom / oldZoom);
+
+    this.sldZoom.set(newZoom);
+    this.sldPanX.set(px);
+    this.sldPanY.set(py);
+  }
+
+  zoomSld(factor: number) {
+    const oldZoom = this.sldZoom();
+    let newZoom = oldZoom * factor;
+    newZoom = Math.min(5, Math.max(0.2, newZoom));
+    
+    if (this.canvasSvg) {
+      const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
+      const centerX = rect.width / 2;
+      const centerY = rect.height / 2;
+      
+      const px = centerX - (centerX - this.sldPanX()) * (newZoom / oldZoom);
+      const py = centerY - (centerY - this.sldPanY()) * (newZoom / oldZoom);
+      
+      this.sldZoom.set(newZoom);
+      this.sldPanX.set(px);
+      this.sldPanY.set(py);
+    } else {
+      this.sldZoom.set(newZoom);
+    }
+  }
+
+  resetSldView() {
+    this.sldZoom.set(1.0);
+    this.sldPanX.set(0);
+    this.sldPanY.set(0);
   }
 
   onCanvasKeyDown(event: KeyboardEvent) {
@@ -967,9 +1083,9 @@ export class EditorComponent {
   }
 
   onCanvasClick(event: MouseEvent) {
-    const rect = (event.currentTarget as SVGElement).getBoundingClientRect();
-    const x = Math.round(event.clientX - rect.left);
-    const y = Math.round(event.clientY - rect.top);
+    const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
+    const x = Math.round((event.clientX - rect.left - this.sldPanX()) / this.sldZoom());
+    const y = Math.round((event.clientY - rect.top - this.sldPanY()) / this.sldZoom());
 
     const active = this.activeTool();
     const parent = this.projectService.activeProject();
