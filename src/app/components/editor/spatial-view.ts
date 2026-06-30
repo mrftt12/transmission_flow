@@ -544,6 +544,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         if (anchorMatrix && anchorMatrix.length >= 16) {
           this.rootGroup.matrixAutoUpdate = false;
           this.rootGroup.matrix.fromArray(anchorMatrix);
+          this.rootGroup.updateMatrixWorld(true);
         } else {
           throw new Error('Invalid anchor matrix returned.');
         }
