@@ -1,0 +1,1392 @@
+{
+  "id": "HAWAII_GRID",
+  "name": "Hawaii Oahu Transmission Grid",
+  "description": "High voltage 138kV/69kV transmission network model for Oahu, Hawaii with geothermal, diesel, and cogen energy injection blocks.",
+  "createdAt": "2026-06-30T00:00:00.000Z",
+  "updatedAt": "2026-06-30T00:00:00.000Z",
+  "data": {
+    "buses": [
+      {
+        "id": "BUS_1",
+        "name": "ALOHA138",
+        "x": 491.4,
+        "y": 616.7,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.344246,
+        "lng": -157.939889,
+        "substation_id": "SUB_1",
+        "substation_name": "ALOHA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_2",
+        "name": "ALOHA69",
+        "x": 491.4,
+        "y": 616.7,
+        "base_kv": 69.0,
+        "type": "pv",
+        "lat": 21.344246,
+        "lng": -157.939889,
+        "substation_id": "SUB_1",
+        "substation_name": "ALOHA",
+        "v_mag": 1.02,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_3",
+        "name": "FLOWER69",
+        "x": 603.6,
+        "y": 610.1,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.347927,
+        "lng": -157.876274,
+        "substation_id": "SUB_2",
+        "substation_name": "FLOWER",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_4",
+        "name": "WAVE69",
+        "x": 652.2,
+        "y": 708.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.293143,
+        "lng": -157.848767,
+        "substation_id": "SUB_3",
+        "substation_name": "WAVE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_5",
+        "name": "HONOLULU138",
+        "x": 658.7,
+        "y": 666.5,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.316548,
+        "lng": -157.845053,
+        "substation_id": "SUB_4",
+        "substation_name": "HONOLULU",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_6",
+        "name": "HONOLULU69",
+        "x": 658.7,
+        "y": 666.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.316548,
+        "lng": -157.845053,
+        "substation_id": "SUB_4",
+        "substation_name": "HONOLULU",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_7",
+        "name": "SURF69",
+        "x": 690.8,
+        "y": 711.4,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.291518,
+        "lng": -157.826869,
+        "substation_id": "SUB_5",
+        "substation_name": "SURF",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_8",
+        "name": "KANEOHE69",
+        "x": 695.5,
+        "y": 423.8,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.451733,
+        "lng": -157.824227,
+        "substation_id": "SUB_6",
+        "substation_name": "KANEOHE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_9",
+        "name": "TURTLE138",
+        "x": 698.6,
+        "y": 743.8,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.273462,
+        "lng": -157.822444,
+        "substation_id": "SUB_7",
+        "substation_name": "TURTLE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_10",
+        "name": "TURTLE69",
+        "x": 698.6,
+        "y": 743.8,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.273462,
+        "lng": -157.822444,
+        "substation_id": "SUB_7",
+        "substation_name": "TURTLE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_11",
+        "name": "MAHALO69",
+        "x": 700.0,
+        "y": 596.6,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.35548,
+        "lng": -157.821663,
+        "substation_id": "SUB_8",
+        "substation_name": "MAHALO",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_12",
+        "name": "LYCHEE69",
+        "x": 719.3,
+        "y": 659.9,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.32021,
+        "lng": -157.810758,
+        "substation_id": "SUB_9",
+        "substation_name": "LYCHEE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_13",
+        "name": "COCONUT69",
+        "x": 758.8,
+        "y": 713.0,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.290612,
+        "lng": -157.788328,
+        "substation_id": "SUB_10",
+        "substation_name": "COCONUT",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_14",
+        "name": "KAILUA138",
+        "x": 812.0,
+        "y": 525.5,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.395084,
+        "lng": -157.758188,
+        "substation_id": "SUB_11",
+        "substation_name": "KAILUA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_15",
+        "name": "KAILUA69",
+        "x": 812.0,
+        "y": 525.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.395084,
+        "lng": -157.758188,
+        "substation_id": "SUB_11",
+        "substation_name": "KAILUA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_16",
+        "name": "PALM69",
+        "x": 826.0,
+        "y": 676.3,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.311063,
+        "lng": -157.750269,
+        "substation_id": "SUB_12",
+        "substation_name": "PALM",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_17",
+        "name": "WAIMANALO69",
+        "x": 895.4,
+        "y": 633.3,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.335013,
+        "lng": -157.710924,
+        "substation_id": "SUB_13",
+        "substation_name": "WAIMANALO",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_18",
+        "name": "VOLCANO69",
+        "x": 934.6,
+        "y": 706.0,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.294518,
+        "lng": -157.688748,
+        "substation_id": "SUB_14",
+        "substation_name": "VOLCANO",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_19",
+        "name": "PEARL CITY69",
+        "x": 496.7,
+        "y": 485.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.417374,
+        "lng": -157.936867,
+        "substation_id": "SUB_15",
+        "substation_name": "PEARL CITY",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_20",
+        "name": "MILILANI69",
+        "x": 501.4,
+        "y": 368.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.482531,
+        "lng": -157.934221,
+        "substation_id": "SUB_16",
+        "substation_name": "MILILANI",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_21",
+        "name": "AIEA69",
+        "x": 588.3,
+        "y": 505.8,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.406053,
+        "lng": -157.884952,
+        "substation_id": "SUB_17",
+        "substation_name": "AIEA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_22",
+        "name": "WAIPAHU138",
+        "x": 413.8,
+        "y": 485.3,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.417469,
+        "lng": -157.983838,
+        "substation_id": "SUB_18",
+        "substation_name": "WAIPAHU",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_23",
+        "name": "WAIPAHU69",
+        "x": 413.8,
+        "y": 485.3,
+        "base_kv": 69.0,
+        "type": "pv",
+        "lat": 21.417469,
+        "lng": -157.983838,
+        "substation_id": "SUB_18",
+        "substation_name": "WAIPAHU",
+        "v_mag": 1.02,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_24",
+        "name": "KAPOLEI69",
+        "x": 240.2,
+        "y": 582.9,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.363106,
+        "lng": -158.082206,
+        "substation_id": "SUB_19",
+        "substation_name": "KAPOLEI",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_25",
+        "name": "EWA BEACH138",
+        "x": 346.0,
+        "y": 615.8,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 21.344756,
+        "lng": -158.022282,
+        "substation_id": "SUB_20",
+        "substation_name": "EWA BEACH",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_26",
+        "name": "EWA BEACH69",
+        "x": 346.0,
+        "y": 615.8,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.344756,
+        "lng": -158.022282,
+        "substation_id": "SUB_20",
+        "substation_name": "EWA BEACH",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_27",
+        "name": "KAHUKU69",
+        "x": 422.7,
+        "y": 52.3,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.658692,
+        "lng": -157.978792,
+        "substation_id": "SUB_21",
+        "substation_name": "KAHUKU",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_28",
+        "name": "HALEIWA69",
+        "x": 300.6,
+        "y": 119.3,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.621367,
+        "lng": -158.048011,
+        "substation_id": "SUB_22",
+        "substation_name": "HALEIWA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_29",
+        "name": "LAIE69",
+        "x": 484.2,
+        "y": 124.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.618479,
+        "lng": -157.943953,
+        "substation_id": "SUB_23",
+        "substation_name": "LAIE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_30",
+        "name": "WAHIAWA69",
+        "x": 421.7,
+        "y": 209.0,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.57139,
+        "lng": -157.979384,
+        "substation_id": "SUB_24",
+        "substation_name": "WAHIAWA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_31",
+        "name": "WAIALUA69",
+        "x": 58.6,
+        "y": 223.0,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.56364,
+        "lng": -158.185151,
+        "substation_id": "SUB_25",
+        "substation_name": "WAIALUA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_32",
+        "name": "HAUULA69",
+        "x": 552.2,
+        "y": 233.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.55775,
+        "lng": -157.905396,
+        "substation_id": "SUB_26",
+        "substation_name": "HAUULA",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_33",
+        "name": "WAIANAE69",
+        "x": 90.7,
+        "y": 393.5,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.468626,
+        "lng": -158.166919,
+        "substation_id": "SUB_27",
+        "substation_name": "WAIANAE",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_34",
+        "name": "SCHOFIELD69",
+        "x": 282.8,
+        "y": 375.8,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.4785,
+        "lng": -158.0581,
+        "substation_id": "SUB_28",
+        "substation_name": "SCHOFIELD",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_35",
+        "name": "KALAELOA138",
+        "x": 197.3,
+        "y": 690.0,
+        "base_kv": 138.0,
+        "type": "pv",
+        "lat": 21.303419,
+        "lng": -158.106528,
+        "substation_id": "SUB_29",
+        "substation_name": "KALAELOA",
+        "v_mag": 1.02,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_36",
+        "name": "COGEN69",
+        "x": 184.3,
+        "y": 675.2,
+        "base_kv": 69.0,
+        "type": "pq",
+        "lat": 21.311667,
+        "lng": -158.113889,
+        "substation_id": "SUB_30",
+        "substation_name": "COGEN",
+        "v_mag": 1.0,
+        "v_ang": 0.0
+      },
+      {
+        "id": "BUS_37",
+        "name": "KAHE138",
+        "x": 157.9,
+        "y": 594.9,
+        "base_kv": 138.0,
+        "type": "slack",
+        "lat": 21.356395,
+        "lng": -158.128853,
+        "substation_id": "SUB_31",
+        "substation_name": "KAHE",
+        "v_mag": 1.05,
+        "v_ang": 0.0
+      }
+    ],
+    "generators": [
+      {
+        "id": "GEN_1",
+        "bus_id": "BUS_2",
+        "name": "GEN_ALOHA69_G1",
+        "p_mw": 10.0,
+        "q_mvar": 2.5,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_2",
+        "bus_id": "BUS_2",
+        "name": "GEN_ALOHA69_G2",
+        "p_mw": 10.0,
+        "q_mvar": 2.5,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_3",
+        "bus_id": "BUS_23",
+        "name": "GEN_WAIPAHU69_G1",
+        "p_mw": 69.2,
+        "q_mvar": 20.0,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_4",
+        "bus_id": "BUS_23",
+        "name": "GEN_WAIPAHU69_G2",
+        "p_mw": 39.1,
+        "q_mvar": 10.0,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_5",
+        "bus_id": "BUS_35",
+        "name": "GEN_KALAELOA138_G1",
+        "p_mw": 58.0,
+        "q_mvar": 15.0,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_6",
+        "bus_id": "BUS_35",
+        "name": "GEN_KALAELOA138_G2",
+        "p_mw": 28.0,
+        "q_mvar": 5.0,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_7",
+        "bus_id": "BUS_36",
+        "name": "GEN_COGEN69",
+        "p_mw": 8.5,
+        "q_mvar": 2.0,
+        "v_set_pu": 1.02
+      },
+      {
+        "id": "GEN_8",
+        "bus_id": "BUS_37",
+        "name": "GEN_KAHE138_G1",
+        "p_mw": 128.7,
+        "q_mvar": 45.0,
+        "v_set_pu": 1.05
+      },
+      {
+        "id": "GEN_9",
+        "bus_id": "BUS_37",
+        "name": "GEN_KAHE138_G2",
+        "p_mw": 82.1,
+        "q_mvar": 20.0,
+        "v_set_pu": 1.05
+      }
+    ],
+    "loads": [
+      {
+        "id": "LOAD_1",
+        "bus_id": "BUS_2",
+        "name": "LOAD_ALOHA69",
+        "p_mw": 60.7,
+        "q_mvar": 15.0
+      },
+      {
+        "id": "LOAD_2",
+        "bus_id": "BUS_3",
+        "name": "LOAD_FLOWER69",
+        "p_mw": 59.4,
+        "q_mvar": 18.0
+      },
+      {
+        "id": "LOAD_3",
+        "bus_id": "BUS_4",
+        "name": "LOAD_WAVE69",
+        "p_mw": 22.4,
+        "q_mvar": 5.0
+      },
+      {
+        "id": "LOAD_4",
+        "bus_id": "BUS_6",
+        "name": "LOAD_HONOLULU69",
+        "p_mw": 27.4,
+        "q_mvar": 7.0
+      },
+      {
+        "id": "LOAD_5",
+        "bus_id": "BUS_7",
+        "name": "LOAD_SURF69",
+        "p_mw": 37.0,
+        "q_mvar": 10.0
+      },
+      {
+        "id": "LOAD_6",
+        "bus_id": "BUS_8",
+        "name": "LOAD_KANEOHE69",
+        "p_mw": 65.1,
+        "q_mvar": 16.0
+      },
+      {
+        "id": "LOAD_7",
+        "bus_id": "BUS_10",
+        "name": "LOAD_TURTLE69",
+        "p_mw": 37.7,
+        "q_mvar": 10.0
+      },
+      {
+        "id": "LOAD_8",
+        "bus_id": "BUS_11",
+        "name": "LOAD_MAHALO69",
+        "p_mw": 18.4,
+        "q_mvar": 4.0
+      },
+      {
+        "id": "LOAD_9",
+        "bus_id": "BUS_12",
+        "name": "LOAD_LYCHEE69",
+        "p_mw": 15.1,
+        "q_mvar": 3.5
+      },
+      {
+        "id": "LOAD_10",
+        "bus_id": "BUS_13",
+        "name": "LOAD_COCONUT69",
+        "p_mw": 13.0,
+        "q_mvar": 3.0
+      },
+      {
+        "id": "LOAD_11",
+        "bus_id": "BUS_15",
+        "name": "LOAD_KAILUA69",
+        "p_mw": 16.5,
+        "q_mvar": 4.0
+      },
+      {
+        "id": "LOAD_12",
+        "bus_id": "BUS_16",
+        "name": "LOAD_PALM69",
+        "p_mw": 23.8,
+        "q_mvar": 6.0
+      },
+      {
+        "id": "LOAD_13",
+        "bus_id": "BUS_17",
+        "name": "LOAD_WAIMANALO69",
+        "p_mw": 12.0,
+        "q_mvar": 3.0
+      },
+      {
+        "id": "LOAD_14",
+        "bus_id": "BUS_18",
+        "name": "LOAD_VOLCANO69",
+        "p_mw": 36.3,
+        "q_mvar": 9.0
+      },
+      {
+        "id": "LOAD_15",
+        "bus_id": "BUS_19",
+        "name": "LOAD_PEARLCITY69",
+        "p_mw": 48.6,
+        "q_mvar": 12.0
+      },
+      {
+        "id": "LOAD_16",
+        "bus_id": "BUS_20",
+        "name": "LOAD_MILILANI69",
+        "p_mw": 64.9,
+        "q_mvar": 16.0
+      },
+      {
+        "id": "LOAD_17",
+        "bus_id": "BUS_21",
+        "name": "LOAD_AIEA69",
+        "p_mw": 48.3,
+        "q_mvar": 12.0
+      },
+      {
+        "id": "LOAD_18",
+        "bus_id": "BUS_23",
+        "name": "LOAD_WAIPAHU69",
+        "p_mw": 86.7,
+        "q_mvar": 21.0
+      },
+      {
+        "id": "LOAD_19",
+        "bus_id": "BUS_24",
+        "name": "LOAD_KAPOLEI69",
+        "p_mw": 46.5,
+        "q_mvar": 11.0
+      },
+      {
+        "id": "LOAD_20",
+        "bus_id": "BUS_26",
+        "name": "LOAD_EWABEACH69",
+        "p_mw": 75.2,
+        "q_mvar": 18.0
+      },
+      {
+        "id": "LOAD_21",
+        "bus_id": "BUS_27",
+        "name": "LOAD_KAHUKU69",
+        "p_mw": 3.9,
+        "q_mvar": 1.0
+      },
+      {
+        "id": "LOAD_22",
+        "bus_id": "BUS_28",
+        "name": "LOAD_HALEIWA69",
+        "p_mw": 8.8,
+        "q_mvar": 2.0
+      },
+      {
+        "id": "LOAD_23",
+        "bus_id": "BUS_29",
+        "name": "LOAD_LAIE69",
+        "p_mw": 7.7,
+        "q_mvar": 2.0
+      },
+      {
+        "id": "LOAD_24",
+        "bus_id": "BUS_30",
+        "name": "LOAD_WAHIAWA69",
+        "p_mw": 49.0,
+        "q_mvar": 12.0
+      },
+      {
+        "id": "LOAD_25",
+        "bus_id": "BUS_31",
+        "name": "LOAD_WAIALUA69",
+        "p_mw": 9.6,
+        "q_mvar": 2.0
+      },
+      {
+        "id": "LOAD_26",
+        "bus_id": "BUS_32",
+        "name": "LOAD_HAUULA69",
+        "p_mw": 6.6,
+        "q_mvar": 1.5
+      },
+      {
+        "id": "LOAD_27",
+        "bus_id": "BUS_33",
+        "name": "LOAD_WAIANAE69",
+        "p_mw": 58.2,
+        "q_mvar": 14.0
+      }
+    ],
+    "lines": [
+      {
+        "id": "LINE_1",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_5",
+        "name": "LINE_ALOHA138_HONOLULU138_1",
+        "r_pu": 0.0034,
+        "x_pu": 0.02091,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_2",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_5",
+        "name": "LINE_ALOHA138_HONOLULU138_2",
+        "r_pu": 0.0034,
+        "x_pu": 0.02091,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_3",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_22",
+        "name": "LINE_ALOHA138_WAIPAHU138",
+        "r_pu": 0.0034,
+        "x_pu": 0.02091,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_4",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_2",
+        "name": "LINE_ALOHA138_ALOHA69",
+        "r_pu": 0.00484,
+        "x_pu": 0.1237,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_5",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_22",
+        "name": "LINE_ALOHA138_WAIPAHU138_2",
+        "r_pu": 0.0034,
+        "x_pu": 0.02091,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_6",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_21",
+        "name": "LINE_ALOHA69_AIEA69",
+        "r_pu": 0.0238,
+        "x_pu": 0.0635,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_7",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_23",
+        "name": "LINE_ALOHA69_WAIPAHU69",
+        "r_pu": 0.0326,
+        "x_pu": 0.081,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_8",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_26",
+        "name": "LINE_ALOHA69_EWABEACH69",
+        "r_pu": 0.03049,
+        "x_pu": 0.066116,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_9",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_6",
+        "name": "LINE_FLOWER69_HONOLULU69_1",
+        "r_pu": 0.01478,
+        "x_pu": 0.03669,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_10",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_6",
+        "name": "LINE_FLOWER69_HONOLULU69_2",
+        "r_pu": 0.01478,
+        "x_pu": 0.03669,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_11",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_16",
+        "name": "LINE_FLOWER69_PALM69",
+        "r_pu": 0.02383,
+        "x_pu": 0.063585,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_12",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_19",
+        "name": "LINE_FLOWER69_PEARLCITY69",
+        "r_pu": 0.01382,
+        "x_pu": 0.031229,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_13",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_21",
+        "name": "LINE_FLOWER69_AIEA69",
+        "r_pu": 0.02423,
+        "x_pu": 0.047508,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_14",
+        "from_bus": "BUS_4",
+        "to_bus": "BUS_13",
+        "name": "LINE_WAVE69_COCONUT69",
+        "r_pu": 0.01214,
+        "x_pu": 0.038486,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_15",
+        "from_bus": "BUS_5",
+        "to_bus": "BUS_9",
+        "name": "LINE_HONOLULU138_TURTLE138",
+        "r_pu": 0.00229,
+        "x_pu": 0.012058,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_16",
+        "from_bus": "BUS_5",
+        "to_bus": "BUS_14",
+        "name": "LINE_HONOLULU138_KAILUA138",
+        "r_pu": 0.00574,
+        "x_pu": 0.038815,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_17",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_11",
+        "name": "LINE_HONOLULU69_MAHALO69",
+        "r_pu": 0.0198,
+        "x_pu": 0.042395,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_18",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_12",
+        "name": "LINE_HONOLULU69_LYCHEE69_1",
+        "r_pu": 0.01364,
+        "x_pu": 0.033191,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_19",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_12",
+        "name": "LINE_HONOLULU69_LYCHEE69_2",
+        "r_pu": 0.01364,
+        "x_pu": 0.033191,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_20",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_6",
+        "name": "LINE_SURF69_HONOLULU69_1",
+        "r_pu": 0.004,
+        "x_pu": 0.01,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_21",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_6",
+        "name": "LINE_SURF69_HONOLULU69_2",
+        "r_pu": 0.004,
+        "x_pu": 0.01,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_22",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_10",
+        "name": "LINE_SURF69_TURTLE69",
+        "r_pu": 0.004,
+        "x_pu": 0.01,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_23",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_13",
+        "name": "LINE_SURF69_COCONUT69_1",
+        "r_pu": 0.00941,
+        "x_pu": 0.0277,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_24",
+        "from_bus": "BUS_8",
+        "to_bus": "BUS_15",
+        "name": "LINE_KANEOHE69_KAILUA69",
+        "r_pu": 0.03139,
+        "x_pu": 0.0758,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_25",
+        "from_bus": "BUS_8",
+        "to_bus": "BUS_19",
+        "name": "LINE_KANEOHE69_PEARLCITY69",
+        "r_pu": 0.03699,
+        "x_pu": 0.1024,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_26",
+        "from_bus": "BUS_9",
+        "to_bus": "BUS_14",
+        "name": "LINE_TURTLE138_KAILUA138",
+        "r_pu": 0.00933,
+        "x_pu": 0.0378,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_27",
+        "from_bus": "BUS_11",
+        "to_bus": "BUS_13",
+        "name": "LINE_MAHALO69_COCONUT69",
+        "r_pu": 0.01844,
+        "x_pu": 0.0477,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_28",
+        "from_bus": "BUS_11",
+        "to_bus": "BUS_15",
+        "name": "LINE_MAHALO69_KAILUA69",
+        "r_pu": 0.02328,
+        "x_pu": 0.0692,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_29",
+        "from_bus": "BUS_12",
+        "to_bus": "BUS_15",
+        "name": "LINE_LYCHEE69_KAILUA69",
+        "r_pu": 0.01511,
+        "x_pu": 0.0414,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_30",
+        "from_bus": "BUS_12",
+        "to_bus": "BUS_17",
+        "name": "LINE_LYCHEE69_WAIMANALO69",
+        "r_pu": 0.02278,
+        "x_pu": 0.0653,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_31",
+        "from_bus": "BUS_13",
+        "to_bus": "BUS_16",
+        "name": "LINE_COCONUT69_PALM69",
+        "r_pu": 0.01309,
+        "x_pu": 0.0325,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_32",
+        "from_bus": "BUS_16",
+        "to_bus": "BUS_18",
+        "name": "LINE_PALM69_VOLCANO69",
+        "r_pu": 0.01553,
+        "x_pu": 0.0392,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_33",
+        "from_bus": "BUS_17",
+        "to_bus": "BUS_18",
+        "name": "LINE_WAIMANALO69_VOLCANO69",
+        "r_pu": 0.00984,
+        "x_pu": 0.0297,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_34",
+        "from_bus": "BUS_19",
+        "to_bus": "BUS_23",
+        "name": "LINE_PEARLCITY69_WAIPAHU69_1",
+        "r_pu": 0.01258,
+        "x_pu": 0.0304,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_35",
+        "from_bus": "BUS_19",
+        "to_bus": "BUS_23",
+        "name": "LINE_PEARLCITY69_WAIPAHU69_2",
+        "r_pu": 0.01258,
+        "x_pu": 0.0304,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_36",
+        "from_bus": "BUS_20",
+        "to_bus": "BUS_23",
+        "name": "LINE_MILILANI69_WAIPAHU69",
+        "r_pu": 0.04266,
+        "x_pu": 0.0748,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_37",
+        "from_bus": "BUS_20",
+        "to_bus": "BUS_30",
+        "name": "LINE_MILILANI69_WAHIAWA69",
+        "r_pu": 0.0278,
+        "x_pu": 0.0684,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_38",
+        "from_bus": "BUS_20",
+        "to_bus": "BUS_32",
+        "name": "LINE_MILILANI69_HAUULA69",
+        "r_pu": 0.01494,
+        "x_pu": 0.0399,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_39",
+        "from_bus": "BUS_22",
+        "to_bus": "BUS_25",
+        "name": "LINE_WAIPAHU138_EWABEACH138",
+        "r_pu": 0.00298,
+        "x_pu": 0.0176,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_40",
+        "from_bus": "BUS_22",
+        "to_bus": "BUS_37",
+        "name": "LINE_WAIPAHU138_KAHE138",
+        "r_pu": 0.00682,
+        "x_pu": 0.04084,
+        "length_km": 10.0
+      },
+      {
+        "id": "LINE_41",
+        "from_bus": "BUS_23",
+        "to_bus": "BUS_34",
+        "name": "LINE_WAIPAHU69_SCHOFIELD69_1",
+        "r_pu": 0.03014,
+        "x_pu": 0.09172,
+        "length_km": 12
+      },
+      {
+        "id": "LINE_42",
+        "from_bus": "BUS_24",
+        "to_bus": "BUS_26",
+        "name": "LINE_KAPOLEI69_EWABEACH69",
+        "r_pu": 0.01645,
+        "x_pu": 0.05348,
+        "length_km": 14
+      },
+      {
+        "id": "LINE_43",
+        "from_bus": "BUS_24",
+        "to_bus": "BUS_33",
+        "name": "LINE_KAPOLEI69_WAIANAE69",
+        "r_pu": 0.0169,
+        "x_pu": 0.03319,
+        "length_km": 15
+      },
+      {
+        "id": "LINE_44",
+        "from_bus": "BUS_24",
+        "to_bus": "BUS_36",
+        "name": "LINE_KAPOLEI69_COGEN69",
+        "r_pu": 0.01893,
+        "x_pu": 0.03755,
+        "length_km": 6
+      },
+      {
+        "id": "LINE_45",
+        "from_bus": "BUS_25",
+        "to_bus": "BUS_35",
+        "name": "LINE_EWABEACH138_KALAELOA138",
+        "r_pu": 0.00413,
+        "x_pu": 0.02442,
+        "length_km": 8
+      },
+      {
+        "id": "LINE_46",
+        "from_bus": "BUS_25",
+        "to_bus": "BUS_37",
+        "name": "LINE_EWABEACH138_KAHE138",
+        "r_pu": 0.00489,
+        "x_pu": 0.02614,
+        "length_km": 10
+      },
+      {
+        "id": "LINE_47",
+        "from_bus": "BUS_27",
+        "to_bus": "BUS_29",
+        "name": "LINE_KAHUKU69_LAIE69",
+        "r_pu": 0.02388,
+        "x_pu": 0.04283,
+        "length_km": 11
+      },
+      {
+        "id": "LINE_48",
+        "from_bus": "BUS_28",
+        "to_bus": "BUS_30",
+        "name": "LINE_HALEIWA69_WAHIAWA69_1",
+        "r_pu": 0.0112,
+        "x_pu": 0.03139,
+        "length_km": 9
+      },
+      {
+        "id": "LINE_49",
+        "from_bus": "BUS_28",
+        "to_bus": "BUS_31",
+        "name": "LINE_HALEIWA69_WAIALUA69",
+        "r_pu": 0.05107,
+        "x_pu": 0.1046,
+        "length_km": 12
+      },
+      {
+        "id": "LINE_50",
+        "from_bus": "BUS_29",
+        "to_bus": "BUS_30",
+        "name": "LINE_LAIE69_WAHIAWA69",
+        "r_pu": 0.01479,
+        "x_pu": 0.0366,
+        "length_km": 10
+      },
+      {
+        "id": "LINE_51",
+        "from_bus": "BUS_29",
+        "to_bus": "BUS_32",
+        "name": "LINE_LAIE69_HAUULA69",
+        "r_pu": 0.02315,
+        "x_pu": 0.0613,
+        "length_km": 8
+      },
+      {
+        "id": "LINE_52",
+        "from_bus": "BUS_31",
+        "to_bus": "BUS_33",
+        "name": "LINE_WAIALUA69_WAIANAE69",
+        "r_pu": 0.02696,
+        "x_pu": 0.0576,
+        "length_km": 15
+      },
+      {
+        "id": "LINE_53",
+        "from_bus": "BUS_33",
+        "to_bus": "BUS_34",
+        "name": "LINE_WAIANAE69_SCHOFIELD69",
+        "r_pu": 0.03528,
+        "x_pu": 0.08392,
+        "length_km": 13
+      },
+      {
+        "id": "LINE_54",
+        "from_bus": "BUS_35",
+        "to_bus": "BUS_37",
+        "name": "LINE_KALAELOA138_KAHE138",
+        "r_pu": 0.00152,
+        "x_pu": 0.00837,
+        "length_km": 5
+      }
+    ],
+    "transformers": [
+      {
+        "id": "XFMR_1",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_2",
+        "name": "XFMR_ALOHA138_ALOHA69_1",
+        "r_pu": 0.00484,
+        "x_pu": 0.1237,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_2",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_2",
+        "name": "XFMR_ALOHA138_ALOHA69_2",
+        "r_pu": 0.00484,
+        "x_pu": 0.1237,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_3",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_2",
+        "name": "XFMR_ALOHA138_ALOHA69_3",
+        "r_pu": 0.00484,
+        "x_pu": 0.1237,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_4",
+        "from_bus": "BUS_5",
+        "to_bus": "BUS_6",
+        "name": "XFMR_HONOLULU138_HONOLULU69",
+        "r_pu": 0.00479,
+        "x_pu": 0.1395,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_5",
+        "from_bus": "BUS_9",
+        "to_bus": "BUS_10",
+        "name": "XFMR_TURTLE138_TURTLE69",
+        "r_pu": 0.00468,
+        "x_pu": 0.1256,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_6",
+        "from_bus": "BUS_14",
+        "to_bus": "BUS_15",
+        "name": "XFMR_KAILUA138_KAILUA69_1",
+        "r_pu": 0.00325,
+        "x_pu": 0.1315,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_7",
+        "from_bus": "BUS_14",
+        "to_bus": "BUS_15",
+        "name": "XFMR_KAILUA138_KAILUA69_2",
+        "r_pu": 0.00325,
+        "x_pu": 0.1315,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_8",
+        "from_bus": "BUS_22",
+        "to_bus": "BUS_23",
+        "name": "XFMR_WAIPAHU138_WAIPAHU69_1",
+        "r_pu": 0.00445,
+        "x_pu": 0.1165,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_9",
+        "from_bus": "BUS_22",
+        "to_bus": "BUS_23",
+        "name": "XFMR_WAIPAHU138_WAIPAHU69_2",
+        "r_pu": 0.00445,
+        "x_pu": 0.1165,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_10",
+        "from_bus": "BUS_22",
+        "to_bus": "BUS_23",
+        "name": "XFMR_WAIPAHU138_WAIPAHU69_3",
+        "r_pu": 0.00445,
+        "x_pu": 0.1165,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_11",
+        "from_bus": "BUS_25",
+        "to_bus": "BUS_26",
+        "name": "XFMR_EWABEACH138_EWABEACH69_1",
+        "r_pu": 0.00532,
+        "x_pu": 0.1472,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_12",
+        "from_bus": "BUS_25",
+        "to_bus": "BUS_26",
+        "name": "XFMR_EWABEACH138_EWABEACH69_2",
+        "r_pu": 0.00532,
+        "x_pu": 0.1472,
+        "tap": 1.0
+      }
+    ]
+  }
+}

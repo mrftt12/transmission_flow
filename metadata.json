@@ -1,0 +1,6 @@
+{
+  "name": "Electrisim",
+  "description": "Modern Power System Diagram Editor and Analysis Tool with Power Flow, Optimal Power Flow, Short-Circuit, and N-1 Contingency Analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

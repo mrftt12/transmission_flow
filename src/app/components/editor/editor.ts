@@ -1,0 +1,1214 @@
+import { Component, inject, signal, computed, effect } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { Router, RouterModule } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ProjectService, Bus, Generator, Load, Line, Transformer } from '../../services/project.service';
+import { AuthService } from '../../services/auth.service';
+import { SpatialViewComponent } from './spatial-view';
+
+@Component({
+  selector: 'app-editor',
+  standalone: true,
+  imports: [CommonModule, RouterModule, FormsModule, SpatialViewComponent],
+  template: `
+    <div class="h-screen w-full bg-[#0A0C0E] text-[#E0E0E0] font-sans flex flex-col overflow-hidden">
+      
+      <!-- Top Workspace Header -->
+      <header class="h-14 flex items-center justify-between px-6 border-b border-[#4f98a3]/20 bg-[#12161B]/80 backdrop-blur-md shrink-0">
+        <div class="flex items-center gap-4">
+          <button routerLink="/dashboard" class="p-1.5 hover:bg-gray-800 rounded text-gray-400 hover:text-white cursor-pointer">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+            </svg>
+          </button>
+          <div>
+            <h1 class="text-xs font-mono text-gray-500 uppercase tracking-widest leading-none">Transmission Workspace</h1>
+            <div class="flex items-center gap-2 mt-1">
+              <span class="text-sm font-bold text-white uppercase tracking-tight">{{ projectService.activeProject()?.name || 'Loading Grid...' }}</span>
+              <span class="px-1.5 py-0.5 bg-[#4f98a3]/10 border border-[#4f98a3]/30 rounded text-[9px] text-[#4f98a3] font-mono font-medium uppercase">
+                Active System
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Telemetry & Actions -->
+        <div class="flex items-center gap-6">
+          <div class="hidden md:flex gap-4 text-[10px] font-mono text-gray-500">
+            <div>BUS_COUNT: <span class="text-white">{{ activeData().buses.length }}</span></div>
+            <div>LOAD_COUNT: <span class="text-white">{{ activeData().loads.length }}</span></div>
+            <div>LINE_COUNT: <span class="text-white">{{ activeData().lines.length }}</span></div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button 
+              (click)="saveProject()"
+              class="px-3 py-1.5 bg-gray-900 hover:bg-gray-800 border border-gray-800 text-[10px] uppercase font-bold tracking-widest rounded-md text-white transition-all flex items-center gap-1 cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
+              </svg>
+              Save
+            </button>
+            <div class="w-8 h-8 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center font-bold text-xs text-[#4f98a3]" [title]="authService.user()?.name">
+              {{ authService.user()?.name?.substring(0, 2) || 'EN' }}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Workspace Section -->
+      <div class="flex flex-1 overflow-hidden">
+        
+        <!-- Left Sidebar Toolbar (mxGraph/Library modernization) -->
+        <nav class="w-16 flex flex-col items-center py-6 gap-6 border-r border-[#4f98a3]/10 bg-[#0F1216] shrink-0">
+          <button 
+            (click)="setTool('pointer')"
+            [class]="getToolClass('pointer')"
+            title="Interactive Pointer"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/>
+            </svg>
+          </button>
+
+          <button 
+            (click)="setTool('bus')"
+            [class]="getToolClass('bus')"
+            title="Place Bus Node"
+          >
+            <!-- Bus visual -->
+            <div class="w-5 h-1 bg-current rounded-full"></div>
+          </button>
+
+          <button 
+            (click)="setTool('generator')"
+            [class]="getToolClass('generator')"
+            title="Connect Generator"
+          >
+            <!-- Gen visual -->
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2"/>
+              <path stroke-linecap="round" stroke-width="1.5" d="M9 12h6 M12 9v6"/>
+            </svg>
+          </button>
+
+          <button 
+            (click)="setTool('load')"
+            [class]="getToolClass('load')"
+            title="Connect Electric Load"
+          >
+            <!-- Load visual -->
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
+            </svg>
+          </button>
+
+          <button 
+            (click)="setTool('line')"
+            [class]="getToolClass('line')"
+            title="Draw Transmission Line"
+          >
+            <!-- Line visual -->
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4l16 16"/>
+            </svg>
+          </button>
+
+          <button 
+            (click)="setTool('transformer')"
+            [class]="getToolClass('transformer')"
+            title="Draw Transformer"
+          >
+            <!-- Transformer visual -->
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <circle cx="9" cy="12" r="5" stroke="currentColor" stroke-width="1.5" />
+              <circle cx="15" cy="12" r="5" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+        </nav>
+
+        <!-- Dynamic Grid Canvas (Primary SVGs) -->
+        <main 
+          class="flex-1 relative bg-[#0A0C0E] bg-[radial-gradient(#1A2026_1px,transparent_1px)] [background-size:24px_24px] overflow-hidden select-none"
+        >
+          <!-- View Mode Switcher HUD -->
+          <div class="absolute top-4 right-12 p-1 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-30 flex items-center gap-1" id="view-mode-selector-hud">
+            <button 
+              (click)="viewMode.set('sld')"
+              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'sld' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'text-gray-400 hover:text-white hover:bg-gray-800')"
+              id="view-mode-sld-btn"
+            >
+              SLD
+            </button>
+            <button 
+              (click)="viewMode.set('map')"
+              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'map' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'text-gray-400 hover:text-white hover:bg-gray-800')"
+              id="view-mode-map-btn"
+            >
+              Map (3D)
+            </button>
+          </div>
+
+          @if (viewMode() === 'sld') {
+          <!-- Canvas Top Left Guide info -->
+          <div class="absolute top-4 left-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10">
+            <div class="text-[9px] uppercase text-gray-500 font-bold mb-1.5 tracking-widest">Active Tool</div>
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full" [ngClass]="activeTool() === 'pointer' ? 'bg-gray-400' : 'bg-[#4f98a3] animate-ping'"></span>
+              <span class="text-xs font-mono uppercase font-bold text-white">{{ activeTool() }}</span>
+            </div>
+            <p class="text-[9px] text-gray-400 mt-2 max-w-44">
+              @if (activeTool() === 'pointer') {
+                Click elements to select. Drag Bus nodes to relocate.
+              } @else if (activeTool() === 'bus') {
+                Click on the empty canvas to place a Bus Bar.
+              } @else if (activeTool() === 'line' || activeTool() === 'transformer') {
+                Click a Starting Bus, then click an Ending Bus to connect.
+              } @else {
+                Click on any Bus Bar to connect a {{ activeTool() }}.
+              }
+            </p>
+          </div>
+
+          <!-- Interactive Power Grid SVG -->
+          <svg 
+            #canvasSvg 
+            class="w-full h-full cursor-crosshair focus:outline-none"
+            (mousemove)="onCanvasMouseMove($event)"
+            (mouseup)="onCanvasMouseUp()"
+            (click)="onCanvasClick($event)"
+            (keydown)="onCanvasKeyDown($event)"
+            tabindex="0"
+            aria-label="Power Grid Interactive Canvas"
+          >
+            
+            <!-- Grid Lines Connections -->
+            @for (line of activeData().lines; track line.id) {
+              <g (click)="selectElement($event, 'line', line.id)" class="group cursor-pointer">
+                @if (getBusCoords(line.from_bus) && getBusCoords(line.to_bus)) {
+                  @let from = getBusCoords(line.from_bus)!;
+                  @let to = getBusCoords(line.to_bus)!;
+                  <!-- Hover active indicator -->
+                  <line 
+                    [attr.x1]="from.x" [attr.y1]="from.y" 
+                    [attr.x2]="to.x" [attr.y2]="to.y" 
+                    stroke="transparent" stroke-width="12"
+                  />
+                  <line 
+                    [attr.x1]="from.x" [attr.y1]="from.y" 
+                    [attr.x2]="to.x" [attr.y2]="to.y" 
+                    [attr.stroke]="selectedId() === line.id ? '#4f98a3' : '#325055'" 
+                    [attr.stroke-width]="selectedId() === line.id ? 3 : 2" 
+                    class="transition-all"
+                    [attr.stroke-dasharray]="line.solved_p_flow && line.solved_p_flow > 0 ? '4' : 'none'"
+                  />
+                  
+                  <!-- Flow direction indicator -->
+                  @if (line.solved_p_flow && line.solved_p_flow !== 0) {
+                    @let flowVal = line.solved_p_flow;
+                    @let dirX = to.x - from.x;
+                    @let dirY = to.y - from.y;
+                    @let midX = from.x + dirX / 2;
+                    @let midY = from.y + dirY / 2;
+                    <!-- Arrow symbol -->
+                    <polygon 
+                      [attr.points]="getArrowPoints(midX, midY, dirX, dirY)"
+                      fill="#4f98a3"
+                    />
+                    <text 
+                      [attr.x]="midX + 10" 
+                      [attr.y]="midY - 10" 
+                      fill="#4f98a3" 
+                      class="text-[9px] font-mono font-bold"
+                    >
+                      {{ flowVal.toFixed(1) }} MW
+                    </text>
+                  }
+                }
+              </g>
+            }
+
+            <!-- Transformers Connections -->
+            @for (tf of activeData().transformers; track tf.id) {
+              <g (click)="selectElement($event, 'transformer', tf.id)" class="group cursor-pointer">
+                @if (getBusCoords(tf.from_bus) && getBusCoords(tf.to_bus)) {
+                  @let from = getBusCoords(tf.from_bus)!;
+                  @let to = getBusCoords(tf.to_bus)!;
+                  @let midX = (from.x + to.x) / 2;
+                  @let midY = (from.y + to.y) / 2;
+
+                  <line 
+                    [attr.x1]="from.x" [attr.y1]="from.y" 
+                    [attr.x2]="to.x" [attr.y2]="to.y" 
+                    [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#325055'" 
+                    stroke-width="1.5"
+                  />
+
+                  <!-- Interlocked circles -->
+                  <circle [attr.cx]="midX - 5" [attr.cy]="midY" r="8" fill="#0A0C0E" [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#2a727c'" stroke-width="1.5"/>
+                  <circle [attr.cx]="midX + 5" [attr.cy]="midY" r="8" fill="none" [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#2a727c'" stroke-width="1.5"/>
+                  
+                  <text [attr.x]="midX - 18" [attr.y]="midY - 12" fill="#4f98a3" class="text-[8px] font-mono">
+                    TAP: {{ tf.tap }}
+                  </text>
+                }
+              </g>
+            }
+
+            <!-- Generators -->
+            @for (gen of activeData().generators; track gen.id) {
+              <g class="cursor-pointer" (click)="selectElement($event, 'generator', gen.id)">
+                @if (getBusCoords(gen.bus_id)) {
+                  @let bus = getBusCoords(gen.bus_id)!;
+                  @let genY = bus.y - 45;
+                  <!-- Connected line -->
+                  <line [attr.x1]="bus.x" [attr.y1]="bus.y" [attr.x2]="bus.x" [attr.y2]="genY" stroke="#22dae3" stroke-width="1.5"/>
+                  <!-- Circle wrapper -->
+                  <circle [attr.cx]="bus.x" [attr.cy]="genY" r="14" fill="#12161B" [attr.stroke]="selectedId() === gen.id ? '#4f98a3' : '#22dae3'" stroke-width="2"/>
+                  <!-- Sine wave symbol inside generator -->
+                  <path [attr.d]="'M ' + (bus.x - 7) + ' ' + genY + ' Q ' + (bus.x - 3.5) + ' ' + (genY - 6) + ' ' + bus.x + ' ' + genY + ' T ' + (bus.x + 7) + ' ' + genY" stroke="#22dae3" stroke-width="1.5" fill="none" />
+                  <text [attr.x]="bus.x + 18" [attr.y]="genY + 4" fill="#22dae3" class="text-[9px] font-mono font-semibold">
+                    G: {{ gen.p_mw }} MW
+                  </text>
+                }
+              </g>
+            }
+
+            <!-- Loads -->
+            @for (ld of activeData().loads; track ld.id) {
+              <g class="cursor-pointer" (click)="selectElement($event, 'load', ld.id)">
+                @if (getBusCoords(ld.bus_id)) {
+                  @let bus = getBusCoords(ld.bus_id)!;
+                  @let loadY = bus.y + 40;
+                  <!-- Connected line -->
+                  <line [attr.x1]="bus.x" [attr.y1]="bus.y" [attr.x2]="bus.x" [attr.y2]="loadY - 10" stroke="#ff5f5f" stroke-width="1.5"/>
+                  <!-- Arrow symbol for load demand down -->
+                  <polygon 
+                    [attr.points]="(bus.x) + ',' + (loadY) + ' ' + (bus.x - 6) + ',' + (loadY - 10) + ' ' + (bus.x + 6) + ',' + (loadY - 10)" 
+                    fill="#ff5f5f" 
+                    [attr.stroke]="selectedId() === ld.id ? '#4f98a3' : 'none'"
+                    stroke-width="1.5"
+                  />
+                  <text [attr.x]="bus.x + 12" [attr.y]="loadY - 2" fill="#ff5f5f" class="text-[9px] font-mono font-semibold">
+                    L: {{ ld.p_mw }} MW
+                  </text>
+                }
+              </g>
+            }
+
+            <!-- Bus Bars nodes -->
+            @for (bus of activeData().buses; track bus.id) {
+              <g class="cursor-pointer">
+                <!-- Interactive drag area (transparent overlay) -->
+                <rect 
+                  [attr.x]="bus.x - 30" 
+                  [attr.y]="bus.y - 12" 
+                  width="60" 
+                  height="24" 
+                  fill="transparent"
+                  (mousedown)="onBusMouseDown($event, bus)"
+                  (click)="selectElement($event, 'bus', bus.id)"
+                />
+                
+                <!-- Bus Bar Rectangle visual -->
+                <rect 
+                  [attr.x]="bus.x - 24" 
+                  [attr.y]="bus.y - 2" 
+                  width="48" 
+                  height="4" 
+                  [attr.fill]="selectedId() === bus.id ? '#4f98a3' : '#E0E0E0'"
+                  [attr.stroke]="selectedId() === bus.id ? 'rgba(79,152,163,0.5)' : 'none'"
+                  stroke-width="2"
+                  class="transition-all"
+                />
+                
+                <!-- Bus Label -->
+                <text 
+                  [attr.x]="bus.x" 
+                  [attr.y]="bus.y + 14" 
+                  fill="#ffffff" 
+                  class="text-[9px] font-bold text-center font-mono uppercase tracking-wider" 
+                  text-anchor="middle"
+                >
+                  {{ bus.id }}
+                </text>
+                
+                <!-- Calculated Volts visual flag -->
+                @if (bus.v_mag !== undefined) {
+                  <text 
+                    [attr.x]="bus.x" 
+                    [attr.y]="bus.y - 8" 
+                    [attr.fill]="bus.v_mag < 0.95 ? '#ffb040' : (bus.v_mag > 1.05 ? '#ff5f5f' : '#22dae3')"
+                    class="text-[8px] font-mono font-bold" 
+                    text-anchor="middle"
+                  >
+                    {{ bus.v_mag.toFixed(3) }} pu
+                  </text>
+                }
+              </g>
+            }
+
+            <!-- Line drawing shadow preview -->
+            @if (drawingLineFrom() && getBusCoords(drawingLineFrom()!)) {
+              @let firstBus = getBusCoords(drawingLineFrom()!)!;
+              <line 
+                [attr.x1]="firstBus.x" 
+                [attr.y1]="firstBus.y" 
+                [attr.x2]="mouseX()" 
+                [attr.y2]="mouseY()" 
+                stroke="#4f98a3" 
+                stroke-width="1.5" 
+                stroke-dasharray="4,4"
+              />
+            }
+          </svg>
+          } @else {
+            <!-- Beautiful High-Fidelity 3D Spatial Maps View (Google Maps + WebGL + ThreeJS) -->
+            <app-spatial-view class="w-full h-full block animate-fade-in"></app-spatial-view>
+          }
+
+          <!-- Toggle East Pane Button -->
+          <button 
+            (click)="toggleEast()"
+            class="absolute right-0 top-1/2 -translate-y-1/2 w-5 h-12 bg-[#0F1216]/95 backdrop-blur-md border border-[#4f98a3]/20 border-r-0 rounded-l-md flex items-center justify-center cursor-pointer hover:bg-gray-800 text-gray-400 hover:text-[#22dae3] z-20 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-all duration-200"
+            [title]="eastCollapsed() ? 'Expand Properties Panel' : 'Collapse Properties Panel'"
+            id="toggle-east-btn"
+          >
+            <svg 
+              class="w-3.5 h-3.5 transition-transform duration-300" 
+              [class.rotate-180]="eastCollapsed()"
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/>
+            </svg>
+          </button>
+
+          <!-- Toggle South Pane Button -->
+          <button 
+            (click)="toggleSouth()"
+            class="absolute bottom-0 left-1/2 -translate-x-1/2 w-16 h-5 bg-[#0F1216]/95 backdrop-blur-md border border-[#4f98a3]/20 border-b-0 rounded-t-md flex items-center justify-center cursor-pointer hover:bg-gray-800 text-gray-400 hover:text-[#22dae3] z-20 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-all duration-200"
+            [title]="southCollapsed() ? 'Expand Results Panel' : 'Collapse Results Panel'"
+            id="toggle-south-btn"
+          >
+            <svg 
+              class="w-3.5 h-3.5 transition-transform duration-300" 
+              [class.rotate-180]="!southCollapsed()"
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 15l-7-7-7 7"/>
+            </svg>
+          </button>
+        </main>
+
+        <!-- Right Side Panel Bento Tabs -->
+        <aside 
+          class="transition-all duration-300 ease-in-out border-[#4f98a3]/15 bg-[#0F1216] flex flex-col shrink-0 overflow-hidden"
+          [class.w-80]="!eastCollapsed()"
+          [class.w-0]="eastCollapsed()"
+          [class.border-l]="!eastCollapsed()"
+        >
+          
+          <!-- Tab Headers -->
+          <nav class="h-11 flex border-b border-gray-800 shrink-0">
+            <button 
+              (click)="activeTab.set('sim')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'sim' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+            >
+              Simulate
+            </button>
+            <button 
+              (click)="activeTab.set('props')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'props' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+            >
+              Properties
+            </button>
+            <button 
+              (click)="activeTab.set('settings')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'settings' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+            >
+              Settings
+            </button>
+          </nav>
+
+          <!-- Tab Contents -->
+          <div class="flex-1 p-4 overflow-y-auto select-text scrollbar-none">
+            
+            <!-- Tab 1: Simulations -->
+            @if (activeTab() === 'sim') {
+              <div class="space-y-6">
+                <div>
+                  <h3 class="text-xs font-bold text-white uppercase tracking-wider mb-2">Steady State Analysis</h3>
+                  <p class="text-[11px] text-gray-400">Launch numerical load flows or static contingency envelopes on the currently connected active grid canvas.</p>
+                </div>
+
+                <div class="space-y-3">
+                  <button 
+                    (click)="runSolver('powerflow')"
+                    [disabled]="projectService.isSimulating()"
+                    class="w-full py-2 bg-[#4f98a3] hover:bg-[#3d7f8a] disabled:opacity-50 text-[#0A0C0E] text-[10px] uppercase font-bold tracking-wider rounded-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    @if (projectService.isSimulating()) {
+                      <svg class="animate-spin h-3 w-3 text-[#0A0C0E]" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      Solving Grid...
+                    } @else {
+                      Run Load Flow
+                    }
+                  </button>
+
+                  <button 
+                    (click)="runSolver('opf')"
+                    [disabled]="projectService.isSimulating()"
+                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                  >
+                    Optimal Power Flow (OPF)
+                  </button>
+
+                  <button 
+                    (click)="runSolver('short-circuit')"
+                    [disabled]="projectService.isSimulating()"
+                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                  >
+                    Short-Circuit Analysis
+                  </button>
+
+                  <button 
+                    (click)="runSolver('contingency')"
+                    [disabled]="projectService.isSimulating()"
+                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                  >
+                    N-1 Contingency Analysis
+                  </button>
+
+                  <div class="pt-4 border-t border-gray-800/80">
+                    <div class="text-[10px] uppercase text-gray-500 font-bold mb-3 tracking-wider">Parameters</div>
+                    <div class="space-y-3">
+                      <div>
+                        <label for="tolerance" class="block text-[9px] text-gray-400 mb-1">TOLERANCE (P.U.)</label>
+                        <input id="tolerance" type="text" [(ngModel)]="tolerance" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                      </div>
+                      <div>
+                        <label for="max-iterations" class="block text-[9px] text-gray-400 mb-1">MAX ITERATIONS</label>
+                        <input id="max-iterations" type="number" [(ngModel)]="maxIterations" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
+
+            <!-- Tab 2: Properties Editor -->
+            @if (activeTab() === 'props') {
+              <div>
+                <h3 class="text-xs font-bold text-white uppercase tracking-wider mb-4">Component Properties</h3>
+                
+                @if (selectedElementData()) {
+                  <div class="space-y-4">
+                    <div class="p-3 bg-gray-900/40 border border-gray-800 rounded-lg">
+                      <div class="text-[10px] text-[#4f98a3] font-mono font-bold uppercase">{{ selectedType() }} Entity</div>
+                      <div class="text-base font-bold text-white uppercase mt-1">{{ selectedId() }}</div>
+                    </div>
+
+                    <!-- Bus Specific Inputs -->
+                    @if (selectedType() === 'bus' && selectedBus(); as bus) {
+                      <div>
+                        <label for="bus-name" class="block text-[9px] text-gray-400 mb-1 uppercase">Bus Name</label>
+                        <input id="bus-name" type="text" [(ngModel)]="bus.name" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white">
+                      </div>
+                      <div>
+                        <label for="bus-type" class="block text-[9px] text-gray-400 mb-1 uppercase">Bus Type</label>
+                        <select id="bus-type" [(ngModel)]="bus.type" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white">
+                          <option value="slack">Slack / Swing Node</option>
+                          <option value="pq">PQ / Demand Node</option>
+                          <option value="pv">PV / Generator Node</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="bus-kv" class="block text-[9px] text-gray-400 mb-1 uppercase">Base KV Rating</label>
+                        <input id="bus-kv" type="number" [(ngModel)]="bus.base_kv" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                    }
+
+                    <!-- Generator inputs -->
+                    @if (selectedType() === 'generator' && selectedGenerator(); as gen) {
+                      <div>
+                        <label for="gen-p" class="block text-[9px] text-gray-400 mb-1 uppercase">Active Power Setpoint (MW)</label>
+                        <input id="gen-p" type="number" [(ngModel)]="gen.p_mw" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                      <div>
+                        <label for="gen-q" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactive Output limit (MVAR)</label>
+                        <input id="gen-q" type="number" [(ngModel)]="gen.q_mvar" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                    }
+
+                    <!-- Load inputs -->
+                    @if (selectedType() === 'load' && selectedLoad(); as load) {
+                      <div>
+                        <label for="load-p" class="block text-[9px] text-gray-400 mb-1 uppercase">Real Load Consumption (MW)</label>
+                        <input id="load-p" type="number" [(ngModel)]="load.p_mw" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                      <div>
+                        <label for="load-q" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactive Load Consumption (MVAR)</label>
+                        <input id="load-q" type="number" [(ngModel)]="load.q_mvar" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                    }
+
+                    <!-- Line inputs -->
+                    @if (selectedType() === 'line' && selectedLine(); as line) {
+                      <div>
+                        <label for="line-r" class="block text-[9px] text-gray-400 mb-1 uppercase">Resistance R (P.U.)</label>
+                        <input id="line-r" type="number" step="0.001" [(ngModel)]="line.r_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                      <div>
+                        <label for="line-x" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactance X (P.U.)</label>
+                        <input id="line-x" type="number" step="0.001" [(ngModel)]="line.x_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                      <div>
+                        <label for="line-len" class="block text-[9px] text-gray-400 mb-1 uppercase">Line Length (KM)</label>
+                        <input id="line-len" type="number" [(ngModel)]="line.length_km" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                    }
+
+                    <!-- Transformer inputs -->
+                    @if (selectedType() === 'transformer' && selectedTransformer(); as tf) {
+                      <div>
+                        <label for="tf-x" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactance X_TF (P.U.)</label>
+                        <input id="tf-x" type="number" step="0.001" [(ngModel)]="tf.x_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                      <div>
+                        <label for="tf-tap" class="block text-[9px] text-gray-400 mb-1 uppercase">Tap Ratio</label>
+                        <input id="tf-tap" type="number" step="0.01" [(ngModel)]="tf.tap" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                      </div>
+                    }
+
+                    <button 
+                      (click)="deleteElement(selectedType()!, selectedId()!)"
+                      class="w-full py-2 bg-red-950/40 hover:bg-red-900/50 border border-red-500/30 text-xs uppercase tracking-wider font-bold text-red-400 rounded-lg cursor-pointer transition-all flex items-center justify-center gap-2"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                      </svg>
+                      Delete Component
+                    </button>
+                  </div>
+                } @else {
+                  <div class="text-center py-8 bg-gray-900/20 border border-gray-800/40 rounded-xl">
+                    <svg class="w-10 h-10 text-gray-600 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <p class="text-xs text-gray-400 font-semibold uppercase tracking-wider">No Element Selected</p>
+                    <p class="text-[10px] text-gray-500 mt-1">Select the pointer tool and click any component on the grid to manage parameters.</p>
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- Tab 3: Settings -->
+            @if (activeTab() === 'settings') {
+              <div class="space-y-4">
+                <h3 class="text-xs font-bold text-white uppercase tracking-wider">Grid Settings</h3>
+                
+                <div>
+                  <label for="api-endpoint" class="block text-[9px] text-gray-400 mb-1 uppercase">Simulation Solver Endpoint</label>
+                  <input id="api-endpoint" type="text" [(ngModel)]="apiEndpoint" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                </div>
+
+                <div class="p-4 bg-gray-900/40 border border-gray-800 rounded-xl space-y-3">
+                  <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Cloud Synchronizations</div>
+                  
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs text-white">Google Drive Backup</span>
+                    <button 
+                      (click)="toggleGoogleDrive()"
+                      [class]="'px-2.5 py-1 text-[9px] uppercase font-bold rounded transition-all cursor-pointer ' + (googleDriveConnected() ? 'bg-green-500/10 border border-green-500/30 text-green-400' : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-white')"
+                    >
+                      {{ googleDriveConnected() ? 'Linked' : 'Link Storage' }}
+                    </button>
+                  </div>
+                  <p class="text-[9px] text-gray-400">Enables dynamic backup and real-time syncing of grid models across developer terminals.</p>
+                </div>
+              </div>
+            }
+
+          </div>
+
+          <!-- Mini Map Panel -->
+          <div class="h-32 border-t border-gray-800/80 p-3 shrink-0">
+            <div class="w-full h-full bg-[#0A0C0E] rounded-lg border border-gray-800 relative overflow-hidden flex items-center justify-center">
+              <div class="absolute inset-0 bg-[#4f98a3]/5"></div>
+              <!-- Mini SVG overview -->
+              <svg class="w-3/4 h-3/4 opacity-40" viewBox="0 0 800 500">
+                @for (l of activeData().lines; track l.id) {
+                  @if (getBusCoords(l.from_bus) && getBusCoords(l.to_bus)) {
+                    <line [attr.x1]="getBusCoords(l.from_bus)!.x" [attr.y1]="getBusCoords(l.from_bus)!.y" [attr.x2]="getBusCoords(l.to_bus)!.x" [attr.y2]="getBusCoords(l.to_bus)!.y" stroke="#4f98a3" stroke-width="4"/>
+                  }
+                }
+                @for (b of activeData().buses; track b.id) {
+                  <circle [attr.cx]="b.x" [attr.cy]="b.y" r="14" fill="#4f98a3" />
+                }
+              </svg>
+              <div class="absolute inset-y-4 inset-x-8 border border-[#4f98a3]/40 rounded-sm pointer-events-none"></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Bottom Results and Live log footer -->
+      <footer 
+        class="transition-all duration-300 ease-in-out bg-[#0F1216] border-[#4f98a3]/20 flex shrink-0 select-text overflow-hidden"
+        [class.h-56]="!southCollapsed()"
+        [class.h-0]="southCollapsed()"
+        [class.border-t]="!southCollapsed()"
+      >
+        
+        <!-- Live solver terminal logs -->
+        <div class="w-72 border-r border-gray-800/80 p-4 flex flex-col overflow-hidden shrink-0">
+          <div class="text-[10px] uppercase text-gray-500 font-bold mb-2 tracking-wider">Solver Logs</div>
+          <div #logContainer class="flex-1 overflow-y-auto font-mono text-[9px] space-y-1 pr-1 text-gray-400 select-text scrollbar-thin">
+            @if (projectService.simLogs().length === 0) {
+              <p class="text-gray-600">[IDLE] Terminal waiting for simulator launch...</p>
+            } @else {
+              @for (log of projectService.simLogs(); track $index) {
+                <p [ngClass]="getLogClass(log)">
+                  {{ log }}
+                </p>
+              }
+            }
+          </div>
+        </div>
+
+        <!-- Simulation Tabular output and responsive visual chart -->
+        <div class="flex-1 p-4 flex flex-col md:flex-row gap-6 overflow-hidden">
+          
+          <!-- Tabular Results values -->
+          <div class="flex-1 overflow-y-auto">
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-[10px] uppercase text-gray-500 font-bold tracking-wider">Grid State Overview</div>
+              @if (projectService.simResults()) {
+                <div class="flex gap-4 text-[9px] font-mono text-[#4f98a3] font-bold">
+                  <span>LOSSES: {{ projectService.simResults()?.losses_mw?.toFixed(2) }} MW</span>
+                  <span>RESIDUAL: {{ projectService.simResults()?.residual?.toExponential(2) }}</span>
+                </div>
+              }
+            </div>
+
+            <table class="w-full text-left">
+              <thead>
+                <tr class="text-[9px] text-gray-500 border-b border-gray-800">
+                  <th class="pb-1.5 font-medium uppercase">NODE</th>
+                  <th class="pb-1.5 font-medium uppercase">VOLTS (KV)</th>
+                  <th class="pb-1.5 font-medium uppercase text-center">V-PU</th>
+                  <th class="pb-1.5 font-medium uppercase text-center">ANGLE (DEG)</th>
+                  <th class="pb-1.5 font-medium uppercase text-center">STATUS</th>
+                </tr>
+              </thead>
+              <tbody class="text-[10px] font-mono">
+                @for (b of activeData().buses; track b.id) {
+                  <tr class="border-b border-gray-800/50 hover:bg-gray-900/30">
+                    <td class="py-1.5 font-bold text-white">{{ b.id }}</td>
+                    <td class="py-1.5">{{ b.v_mag ? (b.v_mag * b.base_kv).toFixed(2) : b.base_kv.toFixed(2) }}</td>
+                    <td [class]="'py-1.5 text-center ' + getVoltColor(b.v_mag)">
+                      {{ b.v_mag ? b.v_mag.toFixed(3) : '1.000' }}
+                    </td>
+                    <td class="py-1.5 text-center text-gray-400">
+                      {{ b.v_ang ? b.v_ang.toFixed(2) : '0.00' }}°
+                    </td>
+                    <td class="py-1.5 text-center">
+                      <span [class]="'px-1.5 py-0.5 rounded text-[8px] font-bold ' + getStatusBadgeClass(b.v_mag)">
+                        {{ getStatusText(b.v_mag) }}
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Dynamic Voltage Profile SVG chart -->
+          <div class="w-64 border-l border-gray-800/80 pl-6 flex flex-col justify-between shrink-0 h-full overflow-hidden">
+            <div class="text-[10px] uppercase text-gray-500 font-bold tracking-wider mb-2">Voltage Profile (P.U.)</div>
+            
+            <div class="flex-1 bg-gray-950/40 border border-gray-800/40 rounded-lg p-2.5 relative flex items-end justify-between h-28 overflow-hidden">
+              <!-- Background reference limits grids -->
+              <div class="absolute inset-x-0 top-1/6 border-t border-red-500/10 pointer-events-none" title="High limit (1.05 p.u.)"></div>
+              <div class="absolute inset-x-0 bottom-1/6 border-t border-yellow-500/10 pointer-events-none" title="Low limit (0.95 p.u.)"></div>
+              <div class="absolute inset-y-0 left-0 text-[8px] text-gray-600 font-mono flex flex-col justify-between pl-1 h-full select-none">
+                <span>1.05</span>
+                <span>1.00</span>
+                <span>0.95</span>
+              </div>
+
+              <!-- Real render bars for each bus -->
+              @for (b of activeData().buses; track b.id) {
+                <div class="flex-1 flex flex-col items-center gap-1 group z-10">
+                  <span class="text-[8px] font-mono font-bold text-gray-500 group-hover:text-white transition-all">
+                    {{ b.v_mag ? b.v_mag.toFixed(2) : '1.00' }}
+                  </span>
+                  
+                  <!-- SVG styled Bar -->
+                  <div 
+                    [style.height]="getBarHeight(b.v_mag)"
+                    [class]="'w-6 rounded-t transition-all ' + getBarColor(b.v_mag)"
+                  ></div>
+
+                  <span class="text-[8px] font-mono font-semibold text-[#4f98a3] uppercase mt-1 truncate max-w-10">
+                    {{ b.id }}
+                  </span>
+                </div>
+              }
+            </div>
+          </div>
+
+        </div>
+      </footer>
+    </div>
+  `,
+  styles: []
+})
+export class EditorComponent {
+  authService = inject(AuthService);
+  projectService = inject(ProjectService);
+  private router = inject(Router);
+
+  // States
+  activeTool = signal<'pointer' | 'bus' | 'generator' | 'load' | 'line' | 'transformer'>('pointer');
+  viewMode = signal<'sld' | 'map'>('sld');
+  selectedId = signal<string | null>(null);
+  selectedType = signal<'bus' | 'generator' | 'load' | 'line' | 'transformer' | null>(null);
+  activeTab = signal<'sim' | 'props' | 'settings'>('sim');
+  eastCollapsed = signal<boolean>(false);
+  southCollapsed = signal<boolean>(false);
+
+  toggleEast() {
+    this.eastCollapsed.update(v => !v);
+  }
+
+  toggleSouth() {
+    this.southCollapsed.update(v => !v);
+  }
+
+  tolerance = '0.0001';
+  maxIterations = 100;
+  apiEndpoint = 'https://ece.electrisim.org/api/v1';
+  googleDriveConnected = signal<boolean>(false);
+
+  // Line drawing temp state
+  drawingLineFrom = signal<string | null>(null);
+  mouseX = signal<number>(0);
+  mouseY = signal<number>(0);
+
+  // Dragging bus state
+  draggedBus = signal<Bus | null>(null);
+  dragOffsetX = 0;
+  dragOffsetY = 0;
+
+  // Strongly typed selectors for properties form bindings
+  selectedBus = computed<Bus | null>(() => {
+    const id = this.selectedId();
+    if (id && this.selectedType() === 'bus') {
+      return this.activeData().buses.find(b => b.id === id) || null;
+    }
+    return null;
+  });
+
+  selectedGenerator = computed<Generator | null>(() => {
+    const id = this.selectedId();
+    if (id && this.selectedType() === 'generator') {
+      return this.activeData().generators.find(g => g.id === id) || null;
+    }
+    return null;
+  });
+
+  selectedLoad = computed<Load | null>(() => {
+    const id = this.selectedId();
+    if (id && this.selectedType() === 'load') {
+      return this.activeData().loads.find(l => l.id === id) || null;
+    }
+    return null;
+  });
+
+  selectedLine = computed<Line | null>(() => {
+    const id = this.selectedId();
+    if (id && this.selectedType() === 'line') {
+      return this.activeData().lines.find(l => l.id === id) || null;
+    }
+    return null;
+  });
+
+  selectedTransformer = computed<Transformer | null>(() => {
+    const id = this.selectedId();
+    if (id && this.selectedType() === 'transformer') {
+      return this.activeData().transformers.find(t => t.id === id) || null;
+    }
+    return null;
+  });
+
+  constructor() {
+    if (!this.authService.isAuthenticated()) {
+      this.router.navigate(['/login']);
+    }
+
+    // Scroll to bottom of logs on update
+    effect(() => {
+      this.projectService.simLogs();
+      setTimeout(() => {
+        const c = document.querySelector('.scrollbar-thin');
+        if (c) c.scrollTop = c.scrollHeight;
+      }, 50);
+    });
+  }
+
+  activeData() {
+    const p = this.projectService.activeProject();
+    return p ? p.data : { buses: [], generators: [], loads: [], lines: [], transformers: [] };
+  }
+
+  setTool(tool: 'pointer' | 'bus' | 'generator' | 'load' | 'line' | 'transformer') {
+    this.activeTool.set(tool);
+    this.drawingLineFrom.set(null);
+    this.selectedId.set(null);
+    this.selectedType.set(null);
+  }
+
+  getToolClass(tool: string) {
+    const base = "p-2.5 rounded-lg transition-all cursor-pointer ";
+    if (this.activeTool() === tool) {
+      return base + "text-[#0A0C0E] bg-[#4f98a3] shadow-[0_0_12px_rgba(79,152,163,0.4)]";
+    }
+    return base + "text-gray-500 hover:text-white hover:bg-gray-800";
+  }
+
+  getBusCoords(busId: string): { x: number; y: number } | null {
+    const bus = this.activeData().buses.find(b => b.id === busId);
+    return bus ? { x: bus.x, y: bus.y } : null;
+  }
+
+  getDistance(p1: { x: number; y: number }, p2: { x: number; y: number }): number {
+    return Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
+  }
+
+  getArrowPoints(midX: number, midY: number, dirX: number, dirY: number): string {
+    const len = Math.sqrt(dirX * dirX + dirY * dirY);
+    if (len === 0) return '';
+    const uX = dirX / len;
+    const uY = dirY / len;
+    const arrowSize = 6;
+    // Tip of arrow
+    const tipX = midX + uX * arrowSize;
+    const tipY = midY + uY * arrowSize;
+    // Left flap
+    const leftX = midX - uX * arrowSize - uY * (arrowSize / 1.5);
+    const leftY = midY - uY * arrowSize + uX * (arrowSize / 1.5);
+    // Right flap
+    const rightX = midX - uX * arrowSize + uY * (arrowSize / 1.5);
+    const rightY = midY - uY * arrowSize - uX * (arrowSize / 1.5);
+
+    return `${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`;
+  }
+
+  // Handle bus clicks & drags
+  onBusMouseDown(event: MouseEvent, bus: Bus) {
+    if (this.activeTool() !== 'pointer') return;
+    event.stopPropagation();
+    this.draggedBus.set(bus);
+    this.dragOffsetX = event.clientX - bus.x;
+    this.dragOffsetY = event.clientY - bus.y;
+  }
+
+  onCanvasMouseMove(event: MouseEvent) {
+    const rect = (event.currentTarget as SVGElement).getBoundingClientRect();
+    const x = Math.round(event.clientX - rect.left);
+    const y = Math.round(event.clientY - rect.top);
+
+    this.mouseX.set(x);
+    this.mouseY.set(y);
+
+    // Relocate dragged Bus
+    const dragged = this.draggedBus();
+    if (dragged) {
+      const parent = this.projectService.activeProject();
+      if (parent) {
+        const updatedBuses = parent.data.buses.map(b => {
+          if (b.id === dragged.id) {
+            return {
+              ...b,
+              x: Math.round(event.clientX - this.dragOffsetX),
+              y: Math.round(event.clientY - this.dragOffsetY)
+            };
+          }
+          return b;
+        });
+        this.projectService.updateProjectData({
+          ...parent.data,
+          buses: updatedBuses
+        });
+      }
+    }
+  }
+
+  onCanvasMouseUp() {
+    if (this.draggedBus()) {
+      this.draggedBus.set(null);
+      this.projectService.saveActiveProject();
+    }
+  }
+
+  onCanvasKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      this.setTool('pointer');
+    }
+  }
+
+  onCanvasClick(event: MouseEvent) {
+    const rect = (event.currentTarget as SVGElement).getBoundingClientRect();
+    const x = Math.round(event.clientX - rect.left);
+    const y = Math.round(event.clientY - rect.top);
+
+    const active = this.activeTool();
+    const parent = this.projectService.activeProject();
+    if (!parent) return;
+
+    if (active === 'bus') {
+      // Create a new Bus Bar
+      const nextId = 'BUS_' + (parent.data.buses.length + 1);
+      const newBus: Bus = {
+        id: nextId,
+        name: `Substation ${nextId}`,
+        x,
+        y,
+        base_kv: 115,
+        type: 'pq'
+      };
+
+      const updated = {
+        ...parent.data,
+        buses: [...parent.data.buses, newBus]
+      };
+      this.projectService.updateProjectData(updated);
+      this.selectElement(event, 'bus', nextId);
+      this.setTool('pointer');
+    }
+  }
+
+  selectElement(event: Event, type: 'bus' | 'generator' | 'load' | 'line' | 'transformer', id: string) {
+    event.stopPropagation();
+    
+    const active = this.activeTool();
+    if (active === 'pointer') {
+      this.selectedId.set(id);
+      this.selectedType.set(type);
+      this.activeTab.set('props');
+    } else if (type === 'bus') {
+      const parent = this.projectService.activeProject();
+      if (!parent) return;
+
+      if (active === 'generator') {
+        // Connect Generator to Bus
+        const nextId = 'GEN_' + (parent.data.generators.length + 1);
+        const newGen: Generator = {
+          id: nextId,
+          bus_id: id,
+          name: `Gen ${nextId}`,
+          p_mw: 50,
+          q_mvar: 15,
+          v_set_pu: 1.02
+        };
+        this.projectService.updateProjectData({
+          ...parent.data,
+          generators: [...parent.data.generators, newGen]
+        });
+        this.setTool('pointer');
+        this.selectElement(event, 'generator', nextId);
+      } else if (active === 'load') {
+        // Connect Load to Bus
+        const nextId = 'LOAD_' + (parent.data.loads.length + 1);
+        const newLoad: Load = {
+          id: nextId,
+          bus_id: id,
+          name: `Load ${nextId}`,
+          p_mw: 40,
+          q_mvar: 12
+        };
+        this.projectService.updateProjectData({
+          ...parent.data,
+          loads: [...parent.data.loads, newLoad]
+        });
+        this.setTool('pointer');
+        this.selectElement(event, 'load', nextId);
+      } else if (active === 'line') {
+        if (!this.drawingLineFrom()) {
+          // Select starting Bus
+          this.drawingLineFrom.set(id);
+        } else {
+          // Select ending Bus & commit connection
+          const from = this.drawingLineFrom()!;
+          if (from !== id) {
+            const nextId = 'LINE_' + (parent.data.lines.length + 1);
+            const newLine: Line = {
+              id: nextId,
+              from_bus: from,
+              to_bus: id,
+              name: `Transmission Line ${nextId}`,
+              r_pu: 0.02,
+              x_pu: 0.06,
+              length_km: 15
+            };
+            this.projectService.updateProjectData({
+              ...parent.data,
+              lines: [...parent.data.lines, newLine]
+            });
+          }
+          this.setTool('pointer');
+        }
+      } else if (active === 'transformer') {
+        if (!this.drawingLineFrom()) {
+          this.drawingLineFrom.set(id);
+        } else {
+          const from = this.drawingLineFrom()!;
+          if (from !== id) {
+            const nextId = 'XFRM_' + (parent.data.transformers.length + 1);
+            const newTf: Transformer = {
+              id: nextId,
+              from_bus: from,
+              to_bus: id,
+              name: `Transformer ${nextId}`,
+              r_pu: 0.01,
+              x_pu: 0.08,
+              tap: 1.0
+            };
+            this.projectService.updateProjectData({
+              ...parent.data,
+              transformers: [...parent.data.transformers, newTf]
+            });
+          }
+          this.setTool('pointer');
+        }
+      }
+    }
+  }
+
+  selectedElementData() {
+    const id = this.selectedId();
+    const type = this.selectedType();
+    const data = this.activeData();
+
+    if (!id || !type) return null;
+
+    if (type === 'bus') return data.buses.find(b => b.id === id);
+    if (type === 'generator') return data.generators.find(g => g.id === id);
+    if (type === 'load') return data.loads.find(l => l.id === id);
+    if (type === 'line') return data.lines.find(l => l.id === id);
+    if (type === 'transformer') return data.transformers.find(t => t.id === id);
+
+    return null;
+  }
+
+  onPropChange() {
+    const parent = this.projectService.activeProject();
+    if (parent) {
+      this.projectService.updateProjectData({ ...parent.data });
+    }
+  }
+
+  deleteElement(type: string, id: string) {
+    const parent = this.projectService.activeProject();
+    if (!parent) return;
+
+    let { buses, generators, loads, lines, transformers } = parent.data;
+
+    if (type === 'bus') {
+      buses = buses.filter(b => b.id !== id);
+      // Orphan clean up
+      generators = generators.filter(g => g.bus_id !== id);
+      loads = loads.filter(l => l.bus_id !== id);
+      lines = lines.filter(l => l.from_bus !== id && l.to_bus !== id);
+      transformers = transformers.filter(t => t.from_bus !== id && t.to_bus !== id);
+    } else if (type === 'generator') {
+      generators = generators.filter(g => g.id !== id);
+    } else if (type === 'load') {
+      loads = loads.filter(l => l.id !== id);
+    } else if (type === 'line') {
+      lines = lines.filter(l => l.id !== id);
+    } else if (type === 'transformer') {
+      transformers = transformers.filter(t => t.id !== id);
+    }
+
+    this.projectService.updateProjectData({
+      buses, generators, loads, lines, transformers
+    });
+
+    this.selectedId.set(null);
+    this.selectedType.set(null);
+    this.activeTab.set('sim');
+  }
+
+  saveProject() {
+    this.projectService.saveActiveProject();
+    alert('Project model archived to central secure cloud backup.');
+  }
+
+  runSolver(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency') {
+    this.projectService.runAnalysis(type, {
+      tolerance: parseFloat(this.tolerance),
+      max_iterations: this.maxIterations
+    });
+  }
+
+  toggleGoogleDrive() {
+    this.googleDriveConnected.update(v => !v);
+  }
+
+  // UI Helpers
+  getVoltColor(v: number | undefined): string {
+    if (v === undefined) return 'text-gray-400';
+    if (v < 0.95) return 'text-yellow-500 font-bold';
+    if (v > 1.05) return 'text-red-500 font-bold';
+    return 'text-[#22dae3]';
+  }
+
+  getStatusBadgeClass(v: number | undefined): string {
+    if (v === undefined) return 'bg-gray-800 text-gray-400';
+    if (v < 0.95) return 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/30';
+    if (v > 1.05) return 'bg-red-500/10 text-red-500 border border-red-500/30';
+    return 'bg-green-500/10 text-green-500 border border-green-500/30';
+  }
+
+  getStatusText(v: number | undefined): string {
+    if (v === undefined) return 'UNSOLVED';
+    if (v < 0.95) return 'VOLT_LOW';
+    if (v > 1.05) return 'VOLT_HIGH';
+    return 'NOMINAL';
+  }
+
+  getLogClass(log: string): string {
+    if (log.includes('[ERROR]')) return 'text-red-400';
+    if (log.includes('[WARN]')) return 'text-yellow-500';
+    if (log.includes('[TASK]')) return 'text-blue-400';
+    if (log.includes('[INFO]')) return 'text-[#4f98a3]';
+    return 'text-gray-400';
+  }
+
+  getBarHeight(v: number | undefined): string {
+    const val = v || 1.0;
+    // Map 0.90 to 1.10 p.u. to percentage heights (e.g. 20px to 100px)
+    const minPu = 0.90;
+    const maxPu = 1.10;
+    const clamped = Math.max(minPu, Math.min(maxPu, val));
+    const percent = ((clamped - minPu) / (maxPu - minPu)) * 100;
+    return `${Math.round(percent)}%`;
+  }
+
+  getBarColor(v: number | undefined): string {
+    if (v === undefined) return 'bg-gray-700';
+    if (v < 0.95) return 'bg-yellow-500 shadow-[0_-3px_10px_rgba(234,179,8,0.3)]';
+    if (v > 1.05) return 'bg-red-500 shadow-[0_-3px_10px_rgba(239,68,68,0.3)]';
+    return 'bg-[#4f98a3] shadow-[0_-3px_10px_rgba(79,152,163,0.3)]';
+  }
+}
