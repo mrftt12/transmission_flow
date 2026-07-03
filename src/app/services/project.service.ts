@@ -14,6 +14,8 @@ export interface Bus {
   lng?: number;
   substation_id?: string;
   substation_name?: string;
+  sc_ka?: number;
+  sc_mva?: number;
 }
 
 export interface Generator {
@@ -83,7 +85,7 @@ export interface GenericResponse<T> {
 export interface SimulationResult {
   losses_mw: number;
   residual: number;
-  busResults: { id: string; v_mag: number; v_ang: number }[];
+  busResults: { id: string; v_mag: number; v_ang: number; sc_ka?: number; sc_mva?: number }[];
   lineResults?: { id: string; p_flow: number; q_flow: number }[];
   transformerResults?: { id: string; p_flow: number; q_flow: number }[];
 }
@@ -92,6 +94,7 @@ export interface JobStatusResponse {
   status: 'queued' | 'running' | 'completed' | 'failed';
   progress: number;
   message: string;
+  logs?: string[];
 }
 
 @Injectable({
@@ -257,14 +260,21 @@ export class ProjectService {
           if (statusRes.success && statusRes.data) {
             const status = statusRes.data.status;
             const message = statusRes.data.message || '';
+            const logsList = statusRes.data.logs || [];
 
-            if (message) {
+            if (logsList && logsList.length > 0) {
+              this.simLogs.set(logsList);
+            } else if (message) {
               this.simLogs.update(logs => [...logs, `[TASK] ${message}`]);
             }
 
             if (status === 'completed') {
               clearInterval(pollInterval);
-              this.simLogs.update(logs => [...logs, `[INFO] Solver converged successfully in ${attempts * 0.5} seconds.`, `[DATA] Downloading simulation results...`]);
+              if (!logsList || logsList.length === 0) {
+                this.simLogs.update(logs => [...logs, `[INFO] Solver converged successfully in ${attempts * 0.5} seconds.`, `[DATA] Downloading simulation results...`]);
+              } else {
+                this.simLogs.update(logs => [...logs, `[DATA] Downloading simulation results...`]);
+              }
               this.retrieveJobResults(jobId);
             } else if (status === 'failed') {
               clearInterval(pollInterval);
@@ -306,7 +316,9 @@ export class ProjectService {
                 return {
                   ...bus,
                   v_mag: matchedResult.v_mag,
-                  v_ang: matchedResult.v_ang
+                  v_ang: matchedResult.v_ang,
+                  sc_ka: matchedResult.sc_ka,
+                  sc_mva: matchedResult.sc_mva
                 };
               }
               return bus;

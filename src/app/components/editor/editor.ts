@@ -2,29 +2,31 @@ import { Component, inject, signal, computed, effect, ViewChild, ElementRef } fr
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { MatIconModule } from '@angular/material/icon';
 import { ProjectService, Bus, Generator, Load, Line, Transformer } from '../../services/project.service';
 import { AuthService } from '../../services/auth.service';
+import { Theme } from '../../services/theme';
 import { SpatialViewComponent } from './spatial-view';
 
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, SpatialViewComponent],
+  imports: [CommonModule, RouterModule, FormsModule, MatIconModule, SpatialViewComponent],
   template: `
-    <div class="h-screen w-full bg-[#0A0C0E] text-[#E0E0E0] font-sans flex flex-col overflow-hidden">
+    <div class="h-screen w-full bg-app-bg text-app-text font-sans flex flex-col overflow-hidden transition-colors duration-300">
       
       <!-- Top Workspace Header -->
-      <header class="h-14 flex items-center justify-between px-6 border-b border-[#4f98a3]/20 bg-[#12161B]/80 backdrop-blur-md shrink-0">
+      <header class="h-14 flex items-center justify-between px-6 border-b border-app-border bg-app-surface/80 backdrop-blur-md shrink-0">
         <div class="flex items-center gap-4">
-          <button routerLink="/dashboard" class="p-1.5 hover:bg-gray-800 rounded text-gray-400 hover:text-white cursor-pointer">
+          <button routerLink="/dashboard" class="p-1.5 hover:bg-app-surface-hover rounded text-app-muted hover:text-app-text-bright cursor-pointer">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
             </svg>
           </button>
           <div>
-            <h1 class="text-xs font-mono text-gray-500 uppercase tracking-widest leading-none">Transmission Workspace</h1>
+            <h1 class="text-xs font-mono text-app-muted uppercase tracking-widest leading-none">Power System Workspace</h1>
             <div class="flex items-center gap-2 mt-1">
-              <span class="text-sm font-bold text-white uppercase tracking-tight">{{ projectService.activeProject()?.name || 'Loading Grid...' }}</span>
+              <span class="text-sm font-bold text-app-text-bright uppercase tracking-tight">{{ projectService.activeProject()?.name || 'Loading Grid...' }}</span>
               <span class="px-1.5 py-0.5 bg-[#4f98a3]/10 border border-[#4f98a3]/30 rounded text-[9px] text-[#4f98a3] font-mono font-medium uppercase">
                 Active System
               </span>
@@ -34,23 +36,34 @@ import { SpatialViewComponent } from './spatial-view';
 
         <!-- Telemetry & Actions -->
         <div class="flex items-center gap-6">
-          <div class="hidden md:flex gap-4 text-[10px] font-mono text-gray-500">
-            <div>BUS_COUNT: <span class="text-white">{{ activeData().buses.length }}</span></div>
-            <div>LOAD_COUNT: <span class="text-white">{{ activeData().loads.length }}</span></div>
-            <div>LINE_COUNT: <span class="text-white">{{ activeData().lines.length }}</span></div>
+          <div class="hidden md:flex gap-4 text-[10px] font-mono text-app-muted">
+            <div>BUS_COUNT: <span class="text-app-text-bright">{{ activeData().buses.length }}</span></div>
+            <div>LOAD_COUNT: <span class="text-app-text-bright">{{ activeData().loads.length }}</span></div>
+            <div>LINE_COUNT: <span class="text-app-text-bright">{{ activeData().lines.length }}</span></div>
           </div>
 
           <div class="flex items-center gap-2">
+            <!-- Theme Toggle Button -->
+            <button 
+              (click)="theme.toggleTheme()" 
+              class="p-2 hover:bg-app-surface-hover text-app-muted hover:text-app-text-bright rounded-lg transition-all cursor-pointer flex items-center justify-center"
+              [title]="theme.currentTheme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+            >
+              <mat-icon class="text-[20px] w-5 h-5 flex items-center justify-center">
+                {{ theme.currentTheme() === 'dark' ? 'light_mode' : 'dark_mode' }}
+              </mat-icon>
+            </button>
+
             <button 
               (click)="saveProject()"
-              class="px-3 py-1.5 bg-gray-900 hover:bg-gray-800 border border-gray-800 text-[10px] uppercase font-bold tracking-widest rounded-md text-white transition-all flex items-center gap-1 cursor-pointer"
+              class="px-3 py-1.5 bg-app-input-bg hover:bg-app-surface-hover border border-app-border text-[10px] uppercase font-bold tracking-widest rounded-md text-app-text-bright transition-all flex items-center gap-1 cursor-pointer"
             >
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
               </svg>
               Save
             </button>
-            <div class="w-8 h-8 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center font-bold text-xs text-[#4f98a3]" [title]="authService.user()?.name">
+            <div class="w-8 h-8 rounded-full bg-app-surface border border-app-border flex items-center justify-center font-bold text-xs text-[#4f98a3]" [title]="authService.user()?.name">
               {{ authService.user()?.name?.substring(0, 2) || 'EN' }}
             </div>
           </div>
@@ -151,28 +164,8 @@ import { SpatialViewComponent } from './spatial-view';
           </div>
 
           @if (viewMode() === 'sld') {
-          <!-- Canvas Top Left Guide info -->
-          <div class="absolute top-4 left-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10">
-            <div class="text-[9px] uppercase text-gray-500 font-bold mb-1.5 tracking-widest">Active Tool</div>
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full" [ngClass]="activeTool() === 'pointer' ? 'bg-gray-400' : 'bg-[#4f98a3] animate-ping'"></span>
-              <span class="text-xs font-mono uppercase font-bold text-white">{{ activeTool() }}</span>
-            </div>
-            <p class="text-[9px] text-gray-400 mt-2 max-w-44">
-              @if (activeTool() === 'pointer') {
-                Click elements to select. Drag Bus nodes to relocate.
-              } @else if (activeTool() === 'bus') {
-                Click on the empty canvas to place a Bus Bar.
-              } @else if (activeTool() === 'line' || activeTool() === 'transformer') {
-                Click a Starting Bus, then click an Ending Bus to connect.
-              } @else {
-                Click on any Bus Bar to connect a {{ activeTool() }}.
-              }
-            </p>
-          </div>
-
-          <!-- SLD Navigation Guide / Control overlay at top-right of the canvas (only if viewMode is sld) -->
-          <div class="absolute top-4 right-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] text-gray-400 select-none">
+          <!-- SLD Navigation Guide / Control overlay at top-left of the canvas (only if viewMode is sld) -->
+          <div class="absolute top-4 left-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] text-gray-400 select-none">
             <div class="font-bold text-gray-300 uppercase text-[8px] tracking-wider">SLD NAVIGATION</div>
             <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left/Right Click + Drag</span> Pan Canvas</div>
             <div class="flex items-center gap-1.5"><span class="text-white font-bold">Scroll Wheel</span> Zoom In/Out</div>
@@ -553,6 +546,40 @@ import { SpatialViewComponent } from './spatial-view';
                         <label for="bus-kv" class="block text-[9px] text-gray-400 mb-1 uppercase">Base KV Rating</label>
                         <input id="bus-kv" type="number" [(ngModel)]="bus.base_kv" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
                       </div>
+
+                      <!-- Calculated Flow/SC Telemetry -->
+                      <div class="pt-2 border-t border-gray-800 space-y-2 mt-2">
+                        <div class="text-[9px] font-mono text-[#4f98a3] uppercase font-bold tracking-wider">Solver Telemetry</div>
+                        <div class="grid grid-cols-2 gap-2 text-xs">
+                          <div class="p-2 bg-gray-900/60 border border-gray-800 rounded">
+                            <div class="text-[8px] text-gray-500 uppercase">Voltage</div>
+                            <div class="font-mono text-white mt-0.5">{{ bus.v_mag !== undefined ? bus.v_mag.toFixed(3) : '1.000' }} <span class="text-[9px] text-gray-400">p.u.</span></div>
+                          </div>
+                          <div class="p-2 bg-gray-900/60 border border-gray-800 rounded">
+                            <div class="text-[8px] text-gray-500 uppercase">Angle</div>
+                            <div class="font-mono text-white mt-0.5">{{ bus.v_ang !== undefined ? bus.v_ang.toFixed(1) : '0.0' }}°</div>
+                          </div>
+                        </div>
+
+                        @if (bus.sc_ka !== undefined && bus.sc_mva !== undefined) {
+                          <div class="p-2.5 bg-yellow-950/20 border border-yellow-500/20 rounded-lg">
+                            <div class="flex items-center gap-1 mb-1.5">
+                              <mat-icon class="text-[14px] w-3.5 h-3.5 text-yellow-500">flash_on</mat-icon>
+                              <div class="text-[8px] text-yellow-400 uppercase font-mono font-bold tracking-wider">Symmetrical Fault Duty</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5 font-mono">
+                              <div>
+                                <div class="text-[7px] text-gray-500 uppercase">Fault Current</div>
+                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_ka?.toFixed(2) }} <span class="text-[9px] font-normal text-gray-400">kA</span></div>
+                              </div>
+                              <div>
+                                <div class="text-[7px] text-gray-500 uppercase">Fault Power</div>
+                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_mva?.toFixed(1) }} <span class="text-[9px] font-normal text-gray-400">MVA</span></div>
+                              </div>
+                            </div>
+                          </div>
+                        }
+                      </div>
                     }
 
                     <!-- Generator inputs -->
@@ -657,25 +684,6 @@ import { SpatialViewComponent } from './spatial-view';
             }
 
           </div>
-
-          <!-- Mini Map Panel -->
-          <div class="h-32 border-t border-gray-800/80 p-3 shrink-0">
-            <div class="w-full h-full bg-[#0A0C0E] rounded-lg border border-gray-800 relative overflow-hidden flex items-center justify-center">
-              <div class="absolute inset-0 bg-[#4f98a3]/5"></div>
-              <!-- Mini SVG overview -->
-              <svg class="w-3/4 h-3/4 opacity-40" viewBox="0 0 800 500">
-                @for (l of activeData().lines; track l.id) {
-                  @if (getBusCoords(l.from_bus) && getBusCoords(l.to_bus)) {
-                    <line [attr.x1]="getBusCoords(l.from_bus)!.x" [attr.y1]="getBusCoords(l.from_bus)!.y" [attr.x2]="getBusCoords(l.to_bus)!.x" [attr.y2]="getBusCoords(l.to_bus)!.y" stroke="#4f98a3" stroke-width="4"/>
-                  }
-                }
-                @for (b of activeData().buses; track b.id) {
-                  <circle [attr.cx]="b.x" [attr.cy]="b.y" r="14" fill="#4f98a3" />
-                }
-              </svg>
-              <div class="absolute inset-y-4 inset-x-8 border border-[#4f98a3]/40 rounded-sm pointer-events-none"></div>
-            </div>
-          </div>
         </aside>
       </div>
 
@@ -771,11 +779,13 @@ import { SpatialViewComponent } from './spatial-view';
                     {{ b.v_mag ? b.v_mag.toFixed(2) : '1.00' }}
                   </span>
                   
-                  <!-- SVG styled Bar -->
-                  <div 
-                    [style.height]="getBarHeight(b.v_mag)"
-                    [class]="'w-6 rounded-t transition-all ' + getBarColor(b.v_mag)"
-                  ></div>
+                  <!-- SVG styled Bar Container with fixed height so percentage height of child works -->
+                  <div class="h-16 w-6 relative flex items-end justify-center">
+                    <div 
+                      [style.height]="getBarHeight(b.v_mag)"
+                      [class]="'w-6 rounded-t transition-all ' + getBarColor(b.v_mag)"
+                    ></div>
+                  </div>
 
                   <span class="text-[8px] font-mono font-semibold text-[#4f98a3] uppercase mt-1 truncate max-w-10">
                     {{ b.id }}
@@ -796,6 +806,7 @@ export class EditorComponent {
 
   authService = inject(AuthService);
   projectService = inject(ProjectService);
+  theme = inject(Theme);
   private router = inject(Router);
 
   // SLD Pan & Zoom States

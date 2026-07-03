@@ -13,6 +13,12 @@ interface InfrastructureAsset {
   coordinates: { lat: number; lng: number }[];
 }
 
+interface StreetViewPanoramaInstance {
+  addListener(event: string, callback: () => void): void;
+  getVisible(): boolean;
+  setVisible(visible: boolean): void;
+}
+
 interface GoogleMapInstance {
   panTo(coords: { lat: number; lng: number }): void;
   setZoom(z: number): void;
@@ -25,6 +31,7 @@ interface GoogleMapInstance {
   getRenderingType?(): string;
   setMapTypeId(id: string): void;
   setOptions(options: unknown): void;
+  getStreetView?(): StreetViewPanoramaInstance;
 }
 
 interface WebGLOverlayViewInstance {
@@ -43,6 +50,10 @@ interface GoogleMapTransformer {
 interface GoogleMapsAPI {
   Map: new (el: HTMLElement, options: unknown) => GoogleMapInstance;
   WebGLOverlayView: new () => WebGLOverlayViewInstance;
+  importLibrary(name: string): Promise<{
+    Map: new (el: HTMLElement, options: unknown) => GoogleMapInstance;
+    WebGLOverlayView: new () => WebGLOverlayViewInstance;
+  }>;
 }
 
 // Procedural spatial grid dataset for Orange, CA
@@ -233,66 +244,184 @@ const ANCHOR_LNG = -117.863;
       <!-- 3D Spatial Canvas Holder -->
       <div #canvasHolder class="w-full h-full min-h-[400px] overflow-hidden"></div>
 
-      <!-- Quick asset HUD panel at bottom left -->
-      <div class="absolute bottom-6 left-6 p-4 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-2xl z-10 max-w-sm font-sans">
-        <div class="text-[8px] uppercase tracking-widest font-mono text-gray-400 mb-1">Spatial Asset Telemetry</div>
-        @if (hoveredAssetName()) {
-          <div class="text-xs font-bold text-[#4f98a3] uppercase">{{ hoveredAssetName() }}</div>
-          <div class="text-[10px] text-gray-300 mt-1 flex flex-col gap-0.5">
-            <div>Type: <span class="font-mono text-white text-[9px]">{{ hoveredAssetClass() }}</span></div>
-            <div>Subtype: <span class="font-mono text-white text-[9px]">{{ hoveredAssetSubtype() }}</span></div>
-            <div>ID: <span class="font-mono text-white text-[9px]">{{ hoveredAssetId() }}</span></div>
-          </div>
-        } @else {
-          <div class="text-xs text-gray-500 italic">Hover 3D elements to inspect geospatial assets...</div>
-        }
-      </div>
-
-      <!-- Basemap Selector at bottom right (expandable) -->
-      @if (mapInitialized()) {
-        <div class="absolute bottom-6 right-6 z-10 flex flex-col items-end gap-2 font-sans select-none">
-          @if (basemapMenuOpen()) {
-            <div class="flex gap-1.5 p-1.5 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/30 shadow-2xl transition-all duration-300 transform scale-100 origin-bottom-right">
-              <button (click)="setBasemap('dark')" 
-                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
-                         (currentBasemap() === 'dark' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
-                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">dark_mode</mat-icon>
-                <span>Dark</span>
-              </button>
-              <button (click)="setBasemap('light')" 
-                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
-                         (currentBasemap() === 'light' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
-                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">light_mode</mat-icon>
-                <span>Light</span>
-              </button>
-              <button (click)="setBasemap('satellite')" 
-                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
-                         (currentBasemap() === 'satellite' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
-                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">satellite</mat-icon>
-                <span>Satellite</span>
-              </button>
-              <button (click)="setBasemap('terrain')" 
-                [class]="'px-2.5 py-1.5 text-[10px] uppercase tracking-wider rounded-lg font-medium transition-all duration-200 cursor-pointer flex items-center gap-1 ' + 
-                         (currentBasemap() === 'terrain' ? 'bg-[#4f98a3] text-white font-bold' : 'text-gray-400 hover:text-white hover:bg-white/5')">
-                <mat-icon class="text-[12px] w-3 h-3 flex items-center justify-center">terrain</mat-icon>
-                <span>Terrain</span>
-              </button>
-              
-              <!-- Close/collapse button inside the menu -->
-              <button (click)="basemapMenuOpen.set(false)" class="p-1.5 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg cursor-pointer flex items-center justify-center">
-                <mat-icon class="text-[14px] w-3.5 h-3.5 flex items-center justify-center">close</mat-icon>
-              </button>
+      <!-- HUD and Collapsible Legend at bottom left -->
+      <div class="absolute bottom-6 left-6 flex flex-col gap-3 z-10 w-[320px] font-sans">
+        
+        <!-- Collapsible Map Legend -->
+        <div class="bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-2xl overflow-hidden flex flex-col transition-all duration-300">
+          <!-- Header (Click to toggle) -->
+          <button 
+            (click)="legendExpanded.set(!legendExpanded())"
+            class="w-full p-3 flex items-center justify-between border-b border-[#4f98a3]/10 hover:bg-gray-950/40 transition-colors text-left select-none cursor-pointer"
+          >
+            <div class="flex items-center gap-2">
+              <mat-icon class="text-sm text-[#4f98a3]">map</mat-icon>
+              <span class="text-xs font-bold text-white uppercase tracking-wider">Map Symbology Legend</span>
             </div>
-          } @else {
-            <!-- Compact collapsed button -->
-            <button (click)="basemapMenuOpen.set(true)" 
-              class="p-2.5 bg-[#12161B]/95 backdrop-blur-md rounded-full border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-xl text-gray-300 hover:text-white hover:scale-105 transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5">
-              <mat-icon class="text-[18px] w-[18px] h-[18px] flex items-center justify-center animate-pulse">layers</mat-icon>
-              <span class="text-[10px] uppercase tracking-wider font-semibold pr-1">Basemap</span>
-            </button>
+            <mat-icon class="text-xs text-gray-400 transform transition-transform duration-200" [class.rotate-180]="legendExpanded()">
+              expand_more
+            </mat-icon>
+          </button>
+
+          <!-- Content -->
+          @if (legendExpanded()) {
+            <div class="p-3 text-[10px] text-gray-300 space-y-3.5 max-h-[300px] overflow-y-auto">
+              
+              <!-- Substations & Nodes -->
+              <div class="space-y-1.5">
+                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Stations & Nodes</div>
+                
+                <div class="flex items-start gap-2.5">
+                  <div class="w-4 h-4 bg-[#4E555C] border border-gray-500 rounded flex-shrink-0 flex items-center justify-center">
+                    <mat-icon class="text-[9px] text-white">apartment</mat-icon>
+                  </div>
+                  <div>
+                    <div class="font-bold text-white">Substations (115 kV Nodes)</div>
+                    <div class="text-[9px] text-gray-400">Industrial concrete pad with terminal racks, reddish bushings, and control enclosures.</div>
+                  </div>
+                </div>
+
+                <div class="flex items-start gap-2.5">
+                  <div class="w-4 h-4 bg-[#B0BAC6] rounded flex-shrink-0 flex items-center justify-center relative overflow-hidden">
+                    <div class="absolute inset-0 border border-yellow-400 rounded-full animate-pulse opacity-80"></div>
+                    <mat-icon class="text-[9px] text-yellow-400">offline_bolt</mat-icon>
+                  </div>
+                  <div>
+                    <div class="font-bold text-white">Generation Sources</div>
+                    <div class="text-[9px] text-gray-400">Heavy turbine systems surrounded by an active glowing electromagnetic energy ring.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Transmission vs Distribution -->
+              <div class="space-y-1.5">
+                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Lines & Supports</div>
+                
+                <div class="flex items-start gap-2.5">
+                  <!-- Tower visual symbol -->
+                  <div class="w-4 h-4 bg-[#4f98a3]/20 border border-[#4f98a3]/40 rounded flex-shrink-0 flex flex-col items-center justify-center relative">
+                    <div class="w-1.5 h-1.5 bg-red-500 rounded-full animate-ping absolute top-0.5"></div>
+                    <mat-icon class="text-[9px] text-[#4f98a3]">power</mat-icon>
+                  </div>
+                  <div>
+                    <div class="font-bold text-white flex items-center gap-1.5">
+                      <span>Transmission (115 kV)</span>
+                      <span class="px-1 py-0.5 bg-green-500/10 text-[#39FF14] text-[7px] font-mono rounded">3-Phase</span>
+                    </div>
+                    <div class="text-[9px] text-gray-400">Conductors suspended at 22m with catenary sag and animated charge flow. Supported by 28m steel lattice towers with red flashing warning strobes.</div>
+                  </div>
+                </div>
+
+                <div class="flex items-start gap-2.5">
+                  <!-- Pole visual symbol -->
+                  <div class="w-4 h-4 bg-amber-900/20 border border-amber-800/40 rounded flex-shrink-0 flex items-center justify-center">
+                    <mat-icon class="text-[10px] text-amber-600">vertical_align_center</mat-icon>
+                  </div>
+                  <div>
+                    <div class="font-bold text-white flex items-center gap-1.5">
+                      <span>Distribution (12 kV)</span>
+                      <span class="px-1 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-mono rounded">1-Phase</span>
+                    </div>
+                    <div class="text-[9px] text-gray-400">Single conductor wire suspended at 11m, carrying lower local voltage. Supported by 12m wooden utility poles with glass insulators.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Grid Telemetry & Color State -->
+              <div class="space-y-1.5">
+                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Grid Status Indicators</div>
+                <div class="grid grid-cols-2 gap-2 text-[9px] pt-0.5">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[#39FF14] shadow-[0_0_6px_#39FF14]"></span>
+                    <span class="text-white">Conductor Glow</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[#FFFF00] shadow-[0_0_6px_#FFFF00]"></span>
+                    <span class="text-white">Active Power Flow</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
           }
         </div>
-      }
+
+        <!-- Telemetry HUD -->
+        <div class="p-4 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-2xl w-full">
+          <div class="text-[8px] uppercase tracking-widest font-mono text-gray-400 mb-1">Spatial Asset Telemetry</div>
+          @if (hoveredAssetName()) {
+            <div class="text-xs font-bold text-[#4f98a3] uppercase">{{ hoveredAssetName() }}</div>
+            <div class="text-[10px] text-gray-300 mt-1 flex flex-col gap-0.5">
+              <div>Type: <span class="font-mono text-white text-[9px]">{{ hoveredAssetClass() }}</span></div>
+              <div>Subtype: <span class="font-mono text-white text-[9px]">{{ hoveredAssetSubtype() }}</span></div>
+              <div>ID: <span class="font-mono text-white text-[9px]">{{ hoveredAssetId() }}</span></div>
+            </div>
+          } @else {
+            <div class="text-xs text-gray-500 italic">Hover 3D elements to inspect geospatial assets...</div>
+          }
+        </div>
+
+      </div>
+
+      <!-- Toggle Street View Button in top left -->
+      <div class="absolute top-6 left-6 flex flex-col gap-3 z-10">
+        <button 
+          (click)="toggleStreetView()"
+          [class.border-[#39FF14]]="isStreetViewActive()"
+          [class.text-[#39FF14]]="isStreetViewActive()"
+          [class.shadow-[0_0_12px_rgba(57,255,20,0.35)]]="isStreetViewActive()"
+          [disabled]="!mapInitialized()"
+          class="w-11 h-11 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
+          [title]="!mapInitialized() ? 'Street View requires Map mode with API key' : (isStreetViewActive() ? 'Exit Street View' : 'Toggle Street View')"
+        >
+          <mat-icon class="text-xl group-hover:scale-110 transition-transform">streetview</mat-icon>
+        </button>
+      </div>
+
+      <!-- Compass and Fullscreen control in bottom right -->
+      <div class="absolute bottom-6 right-6 flex flex-col items-center gap-3 z-10">
+        <!-- Compass Needle Button -->
+        <button 
+          (click)="resetHeading()"
+          class="w-12 h-12 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all group cursor-pointer"
+          title="Reset Map Orientation (Face North)"
+        >
+          <div class="relative w-10 h-10 flex items-center justify-center pointer-events-none">
+            <!-- Static Compass Ring / Markings -->
+            <svg class="absolute inset-0 w-full h-full text-gray-500 text-[8px] font-bold font-mono select-none pointer-events-none" viewBox="0 0 100 100">
+              <text x="50" y="16" text-anchor="middle" fill="#E2E8F0" class="font-bold">N</text>
+              <text x="50" y="94" text-anchor="middle" fill="#475569">S</text>
+              <text x="89" y="55" text-anchor="middle" fill="#475569">E</text>
+              <text x="13" y="55" text-anchor="middle" fill="#475569">W</text>
+            </svg>
+            <!-- Rotating Needle -->
+            <div 
+              class="w-8 h-8 flex items-center justify-center transition-transform duration-200 pointer-events-none"
+              [style.transform]="'rotate(' + mapHeading() + 'deg)'"
+            >
+              <svg viewBox="0 0 100 100" class="w-6 h-6">
+                <!-- North Needle (Red) -->
+                <polygon points="50,10 62,50 50,42" fill="#EF4444" />
+                <polygon points="50,10 38,50 50,42" fill="#F87171" />
+                <!-- South Needle (Silver) -->
+                <polygon points="50,90 62,50 50,42" fill="#94A3B8" />
+                <polygon points="50,90 38,50 50,42" fill="#CBD5E1" />
+                <!-- Center Pin -->
+                <circle cx="50" cy="42" r="4" fill="#0F172A" />
+              </svg>
+            </div>
+          </div>
+        </button>
+
+        <!-- Fullscreen Button -->
+        <button 
+          (click)="toggleFullscreen()"
+          class="w-11 h-11 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all text-gray-300 hover:text-white group cursor-pointer"
+          [title]="isFullscreen() ? 'Exit Full Screen' : 'Expand to Full Screen'"
+        >
+          <mat-icon class="text-xl group-hover:scale-115 transition-transform">{{ isFullscreen() ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
+        </button>
+      </div>
 
       <!-- Control hints overlay at top right -->
       <div class="absolute top-20 right-6 p-3 bg-[#12161B]/80 backdrop-blur-md rounded-lg border border-gray-800 text-[9px] font-mono text-gray-400 z-10 select-none flex flex-col gap-1.5">
@@ -325,10 +454,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   hoveredAssetSubtype = signal<string | null>(null);
   hoveredAssetId = signal<string | null>(null);
 
+  // Legend visibility state
+  legendExpanded = signal<boolean>(true);
+
   // Basemap selector states
   mapInitialized = signal<boolean>(false);
-  currentBasemap = signal<string>('dark');
-  basemapMenuOpen = signal<boolean>(false);
+  mapHeading = signal<number>(40);
+  isFullscreen = signal<boolean>(false);
+  isStreetViewActive = signal<boolean>(false);
 
   // Map and ThreeJS instances
   private map: GoogleMapInstance | null = null;
@@ -356,6 +489,10 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     setTimeout(() => {
       this.initView();
     }, 150);
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('fullscreenchange', this.onFullscreenChange);
+    }
   }
 
   ngOnDestroy() {
@@ -370,6 +507,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     }
     if (this.resizeTimeoutId) {
       clearTimeout(this.resizeTimeoutId);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     }
     this.removeEventListeners();
   }
@@ -418,27 +558,55 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const key = this.getGoogleMapsKey();
     if (typeof window === 'undefined') return;
 
-    const customWindow = window as unknown as { google?: { maps?: GoogleMapsAPI } };
-    if (customWindow.google?.maps) {
+    const customWindow = window as unknown as { google?: { maps?: Record<string, unknown> } };
+    if (customWindow.google?.maps?.['importLibrary']) {
       this.initializeGoogleMap();
       return;
     }
 
-    const script = document.createElement('script');
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${key}&v=weekly&libraries=geometry&map_ids=DEMO_MAP_ID,6ff521ff117830d6`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
+    // Google Maps JS API Dynamic Bootstrap Loader (IIFE Pattern)
+    // Ref: https://developers.google.com/maps/documentation/javascript/load-maps-js-api#dynamic-library-import
+    customWindow.google = customWindow.google || {};
+    customWindow.google.maps = customWindow.google.maps || {};
+    const d = customWindow.google.maps;
+    const q = "__ib__";
+    const l = "importLibrary";
+
+    if (!d[l]) {
+      const r = (f: string, e: unknown) => {
+        d[q] = d[q] || [];
+        (d[q] as unknown[][]).push([f, e]);
+        return Promise.reject(Error("The Google Maps JavaScript API not initialized."));
+      };
+
+      const s = (f: string) => {
+        return Promise.resolve().then(() => {
+          const e = Error("The Google Maps JavaScript API loading: " + f) as Error & { code?: string };
+          e.code = "ERR_LOADING_3D";
+          return Promise.reject(e);
+        });
+      };
+
+      d[l] = (f: string, e: unknown) => r(f, e);
+
+      const script = document.createElement('script');
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${key}&v=weekly&libraries=geometry&map_ids=1b10a91fa2c97df36bad631b,DEMO_MAP_ID,6ff521ff117830d6`;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        this.initializeGoogleMap();
+      };
+      script.onerror = () => {
+        d[l] = s;
+        this.renderInteractiveThreeJSStandalone();
+      };
+      document.head.appendChild(script);
+    } else {
       this.initializeGoogleMap();
-    };
-    script.onerror = () => {
-      // Fallback if load fails
-      this.renderInteractiveThreeJSStandalone();
-    };
-    document.head.appendChild(script);
+    }
   }
 
-  private initializeGoogleMap(initialBasemap = this.currentBasemap()) {
+  private async initializeGoogleMap() {
     // 0. Clean up previous map and overlay instances if they exist
     if (this.webglOverlay) {
       try {
@@ -458,13 +626,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     mapElement.style.height = '100%';
     container.appendChild(mapElement);
 
-    // Determine correct Map ID based on selected basemap
-    // Cyber Dark -> '6ff521ff117830d6' (Standard Google vector dark map ID)
-    // Light, satellite, terrain -> 'DEMO_MAP_ID' (Standard Google vector light map ID)
-    const mapId = initialBasemap === 'dark' ? '6ff521ff117830d6' : 'DEMO_MAP_ID';
-    const mapTypeId = 
-      initialBasemap === 'satellite' ? 'hybrid' : 
-      initialBasemap === 'terrain' ? 'terrain' : 'roadmap';
+    // Use user-specified Map ID: 1b10a91fa2c97df36bad631b
+    const mapId = '1b10a91fa2c97df36bad631b';
 
     // Create the Vector Google Map centered dynamically
     const anchor = this.getAnchor();
@@ -474,44 +637,67 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       heading: 40,
       tilt: 55,
       mapId: mapId, 
-      mapTypeId: mapTypeId,
+      mapTypeId: 'roadmap',
       renderingType: 'VECTOR', // Force vector map mode for WebGLOverlayView support
       disableDefaultUI: true,
       backgroundColor: '#0F1216'
     };
 
-    const customWindow = window as unknown as { google: { maps: GoogleMapsAPI } };
-    const mapsAPI = customWindow.google.maps;
-    this.map = new mapsAPI.Map(mapElement, mapOptions);
+    try {
+      const customWindow = window as unknown as { google?: { maps?: GoogleMapsAPI } };
+      if (!customWindow.google?.maps?.importLibrary) {
+        throw new Error('Google Maps JS API is not loaded or does not support importLibrary');
+      }
 
-    // Initialize ThreeJS Components
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera();
+      // Dynamic asynchronous library loading
+      const { Map, WebGLOverlayView } = await customWindow.google.maps.importLibrary("maps");
 
-    // Lighting setup
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
-    this.scene.add(ambientLight);
+      this.map = new Map(mapElement, mapOptions);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
-    dirLight.position.set(200, 400, 200);
-    this.scene.add(dirLight);
+      // Set initial heading and sync when rotated
+      this.mapHeading.set(40);
+      this.map.addListener('heading_changed', () => {
+        this.mapHeading.set(this.map?.getHeading() || 0);
+      });
 
-    // Create Root Group
-    this.rootGroup = new THREE.Group();
-    this.scene.add(this.rootGroup);
+      // Sync street view active state
+      if (typeof this.map.getStreetView === 'function') {
+        const panorama = this.map.getStreetView();
+        if (panorama) {
+          panorama.addListener('visible_changed', () => {
+            this.isStreetViewActive.set(panorama.getVisible());
+          });
+        }
+      }
 
-    // Set WebGL active flag before model building so contentGroup gets the correct rotation
-    this.isWebGLActive = true;
+      // Initialize ThreeJS Components
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera();
 
-    // Build the procedurally constructed grid model inside rootGroup
-    this.buildGeospatialGridModel();
+      // Lighting setup
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+      this.scene.add(ambientLight);
 
-    // Attach WebGLOverlayView
-    this.webglOverlay = new mapsAPI.WebGLOverlayView();
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
+      dirLight.position.set(200, 400, 200);
+      this.scene.add(dirLight);
 
-    this.webglOverlay.onAdd = () => {
+      // Create Root Group
+      this.rootGroup = new THREE.Group();
+      this.scene.add(this.rootGroup);
+
+      // Set WebGL active flag before model building so contentGroup gets the correct rotation
       this.isWebGLActive = true;
-    };
+
+      // Build the procedurally constructed grid model inside rootGroup
+      this.buildGeospatialGridModel();
+
+      // Attach WebGLOverlayView
+      this.webglOverlay = new WebGLOverlayView();
+
+      this.webglOverlay.onAdd = () => {
+        this.isWebGLActive = true;
+      };
 
     this.webglOverlay.onContextRestored = ({ gl }: { gl: WebGLRenderingContext }) => {
       this.renderer = new THREE.WebGLRenderer({
@@ -576,6 +762,10 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       });
 
       // 4. Draw using standard ThreeJS
+      const gl = this.renderer?.getContext();
+      if (gl) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
       this.renderer?.resetState();
       this.renderer?.render(this.scene, this.camera);
 
@@ -591,36 +781,13 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     
     // Set map initialized state for basemap selector
     this.mapInitialized.set(true);
-  }
-
-  /**
-   * Sets the active basemap type and updates map options and styles accordingly
-   */
-  setBasemap(type: string) {
-    if (!this.map) return;
-    const previous = this.currentBasemap();
-    if (previous === type) return;
-
-    this.currentBasemap.set(type);
-
-    // Since 'dark' uses a different mapId ('6ff521ff117830d6') than 'light'/'satellite'/'terrain' ('DEMO_MAP_ID'),
-    // we need to re-initialize the Google Map instance to switch between map IDs.
-    const prevNeedsDarkId = (previous === 'dark');
-    const nextNeedsDarkId = (type === 'dark');
-
-    if (prevNeedsDarkId !== nextNeedsDarkId) {
-      this.initializeGoogleMap(type);
-    } else {
-      // Just change mapTypeId (no map recreation needed!)
-      if (type === 'satellite') {
-        this.map.setMapTypeId('hybrid');
-      } else if (type === 'terrain') {
-        this.map.setMapTypeId('terrain');
-      } else {
-        this.map.setMapTypeId('roadmap');
-      }
+    } catch (err) {
+      console.error('Failed to initialize Google Map using dynamic loading:', err);
+      this.renderInteractiveThreeJSStandalone();
     }
   }
+
+
 
   /**
    * Generates a completely interactive, standalone 3D Grid Workspace
@@ -710,6 +877,15 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
       // Update Controls
       this.controls?.update();
+
+      // Update camera orientation/heading signal in standalone mode
+      if (this.camera && !this.isWebGLActive) {
+        const dir = new THREE.Vector3();
+        this.camera.getWorldDirection(dir);
+        // Compute angle in degrees relative to standard target facing
+        const angle = Math.atan2(dir.x, -dir.z) * (180 / Math.PI);
+        this.mapHeading.set(angle);
+      }
 
       // Animations
       const time = Date.now() * 0.001;
@@ -1239,11 +1415,24 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     // Create realistic curves (multiple phases for transmission towers!)
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
     const conductorSpacing = line.class === 'power_line' ? 4.5 : 0; // horizontal separation
-    const wireMat = new THREE.LineBasicMaterial({
-      color: 0x39FF14, // Neon/bright green for all power lines as requested
+    
+    // Define physical tube dimensions based on asset class
+    const isPowerLine = line.class === 'power_line';
+    const coreRadius = isPowerLine ? 0.22 : 0.12;
+    const glowRadius = isPowerLine ? 0.65 : 0.35;
+
+    // Materials: Dark green core and vibrant neon-green glowing outer jacket
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0x003311, // Much darker, high-contrast forest green core
+      side: THREE.DoubleSide
+    });
+
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x39FF14, // Ultra-vibrant neon green
       transparent: true,
-      opacity: 0.85,    // higher opacity to make lines look brighter and thicker
-      linewidth: 3      // thicker line attribute
+      opacity: 0.35,    // Highly visible glowing envelope
+      depthWrite: false, // Prevents transparent sleeve from clipping other depth objects
+      side: THREE.DoubleSide
     });
 
     for (let c = 0; c < numConductors; c++) {
@@ -1267,16 +1456,36 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
       // Build Quadratic Bezier curve
       const curve = new THREE.QuadraticBezierCurve3(cp1, midPoint, cp2);
-      const points = curve.getPoints(24);
-      const geom = new THREE.BufferGeometry().setFromPoints(points);
 
-      const lineMesh = new THREE.Line(geom, wireMat);
-      this.contentGroup.add(lineMesh);
+      // Render 3D solid core wire and glowing sleeve using highly robust segmented cylinders
+      const segmentsCount = 12;
+      const points = curve.getPoints(segmentsCount);
+      for (let i = 0; i < points.length - 1; i++) {
+        const pA = points[i];
+        const pB = points[i+1];
+        const segmentDist = pA.distanceTo(pB);
+        const segmentMid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+        const segmentDir = new THREE.Vector3().subVectors(pB, pA).normalize();
+
+        // Core cylinder segment
+        const coreGeo = new THREE.CylinderGeometry(coreRadius, coreRadius, segmentDist, 5, 1);
+        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+        coreMesh.position.copy(segmentMid);
+        coreMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+        this.contentGroup.add(coreMesh);
+
+        // Glow cylinder segment
+        const glowGeo = new THREE.CylinderGeometry(glowRadius, glowRadius, segmentDist, 5, 1);
+        const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+        glowMesh.position.copy(segmentMid);
+        glowMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+        this.contentGroup.add(glowMesh);
+      }
 
       // Add small animated electron pulse particle traveling along the conductor curve
-      const pulseGeo = new THREE.SphereGeometry(0.25, 8, 8); // slightly larger for thickness perception
+      const pulseGeo = new THREE.SphereGeometry(isPowerLine ? 0.28 : 0.18, 8, 8);
       const pulseMat = new THREE.MeshBasicMaterial({
-        color: 0xCCFF00, // Bright lime-green/yellow pulse to contrast nicely with the green wire
+        color: 0xFFFF00, // Energized golden-yellow pulse to pop against the green glow
         transparent: true,
         opacity: 0.95
       });
@@ -1561,6 +1770,63 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       this.map.panTo(targetCoords);
       this.map.setZoom(17);
       this.map.setTilt(60);
+    }
+  }
+
+  // ================= UTILITY INTERACTION METHODS =================
+
+  private onFullscreenChange = () => {
+    this.isFullscreen.set(!!document.fullscreenElement);
+  };
+
+  toggleFullscreen() {
+    const container = document.getElementById('spatial-root-element');
+    if (!container) return;
+
+    if (!document.fullscreenElement) {
+      container.requestFullscreen().then(() => {
+        this.isFullscreen.set(true);
+      }).catch(err => {
+        console.error('Error enabling fullscreen:', err);
+      });
+    } else {
+      document.exitFullscreen().then(() => {
+        this.isFullscreen.set(false);
+      }).catch(err => {
+        console.error('Error exiting fullscreen:', err);
+      });
+    }
+  }
+
+  resetHeading() {
+    if (this.map) {
+      this.map.setHeading(0);
+      this.mapHeading.set(0);
+    } else if (this.controls && this.camera) {
+      // Standalone mode: we want the camera to be at X=0, Z=distance relative to target
+      const target = this.controls.target.clone();
+      const currentDistance = this.camera.position.distanceTo(target);
+      const dy = this.camera.position.y - target.y;
+      const horizontalDist = Math.sqrt(Math.max(0.1, currentDistance * currentDistance - dy * dy));
+      
+      this.camera.position.set(
+        target.x,
+        target.y + dy,
+        target.z + horizontalDist
+      );
+      this.controls.update();
+    }
+  }
+
+  toggleStreetView() {
+    if (!this.map) return;
+    if (typeof this.map.getStreetView === 'function') {
+      const panorama = this.map.getStreetView();
+      if (panorama) {
+        const isVisible = panorama.getVisible();
+        panorama.setVisible(!isVisible);
+        this.isStreetViewActive.set(!isVisible);
+      }
     }
   }
 }

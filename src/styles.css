@@ -3,7 +3,40 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
+:root {
+  --app-bg: #0A0C0E;
+  --app-surface: #12161B;
+  --app-surface-hover: #1E252D;
+  --app-text: #E0E0E0;
+  --app-text-bright: #FFFFFF;
+  --app-border: rgba(79, 152, 163, 0.2);
+  --app-muted: #9CA3AF;
+  --app-accent-hover: #3d7f8a;
+  --app-input-bg: rgba(10, 12, 14, 0.8);
+}
+
+:root.light-mode {
+  --app-bg: #F4F6F8;
+  --app-surface: #FFFFFF;
+  --app-surface-hover: #E5E7EB;
+  --app-text: #374151;
+  --app-text-bright: #111827;
+  --app-border: rgba(79, 152, 163, 0.4);
+  --app-muted: #6B7280;
+  --app-accent-hover: #376F79;
+  --app-input-bg: #FFFFFF;
+}
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-app-bg: var(--app-bg);
+  --color-app-surface: var(--app-surface);
+  --color-app-surface-hover: var(--app-surface-hover);
+  --color-app-text: var(--app-text);
+  --color-app-text-bright: var(--app-text-bright);
+  --color-app-border: var(--app-border);
+  --color-app-muted: var(--app-muted);
+  --color-app-accent-hover: var(--app-accent-hover);
+  --color-app-input-bg: var(--app-input-bg);
 }

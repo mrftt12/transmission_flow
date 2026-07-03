@@ -112,22 +112,29 @@ const activeProjects: Project[] = [
 
 // Load Hawaii grid from parsed JSON file
 try {
-  let hawaiiJsonPath = join(process.cwd(), 'backend/app/hawaii_grid.json');
-  if (!existsSync(hawaiiJsonPath)) {
-    // Fallback to relative import.meta.dirname paths
-    hawaiiJsonPath = join(import.meta.dirname, '../../backend/app/hawaii_grid.json');
-  }
-  if (!existsSync(hawaiiJsonPath)) {
-    hawaiiJsonPath = join(import.meta.dirname, '../backend/app/hawaii_grid.json');
+  let hawaiiJsonPath = '';
+  const pathsToTry = [
+    join(process.cwd(), 'public/hawaii_grid.json'),
+    join(browserDistFolder, 'hawaii_grid.json'),
+    join(process.cwd(), 'backend/app/hawaii_grid.json'),
+    join(import.meta.dirname, '../../backend/app/hawaii_grid.json'),
+    join(import.meta.dirname, '../backend/app/hawaii_grid.json')
+  ];
+
+  for (const p of pathsToTry) {
+    if (existsSync(p)) {
+      hawaiiJsonPath = p;
+      break;
+    }
   }
   
-  if (existsSync(hawaiiJsonPath)) {
+  if (hawaiiJsonPath) {
     const hawaiiRaw = readFileSync(hawaiiJsonPath, 'utf8');
     const hawaiiProject = JSON.parse(hawaiiRaw);
     activeProjects.push(hawaiiProject);
-    console.log('[SUCCESS] Loaded Hawaii Oahu grid from hawaii_grid.json!');
+    console.log('[SUCCESS] Loaded Hawaii Oahu grid from ' + hawaiiJsonPath);
   } else {
-    console.warn('[WARN] hawaii_grid.json not found at ' + hawaiiJsonPath);
+    console.warn('[WARN] hawaii_grid.json not found in any of the search paths.');
   }
 } catch (err) {
     console.error('[ERROR] Failed to load Hawaii grid from JSON: ', err);
