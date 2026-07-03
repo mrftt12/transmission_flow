@@ -346,21 +346,6 @@ const ANCHOR_LNG = -117.863;
           }
         </div>
 
-        <!-- Telemetry HUD -->
-        <div class="p-4 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-2xl w-full">
-          <div class="text-[8px] uppercase tracking-widest font-mono text-gray-400 mb-1">Spatial Asset Telemetry</div>
-          @if (hoveredAssetName()) {
-            <div class="text-xs font-bold text-[#4f98a3] uppercase">{{ hoveredAssetName() }}</div>
-            <div class="text-[10px] text-gray-300 mt-1 flex flex-col gap-0.5">
-              <div>Type: <span class="font-mono text-white text-[9px]">{{ hoveredAssetClass() }}</span></div>
-              <div>Subtype: <span class="font-mono text-white text-[9px]">{{ hoveredAssetSubtype() }}</span></div>
-              <div>ID: <span class="font-mono text-white text-[9px]">{{ hoveredAssetId() }}</span></div>
-            </div>
-          } @else {
-            <div class="text-xs text-gray-500 italic">Hover 3D elements to inspect geospatial assets...</div>
-          }
-        </div>
-
       </div>
 
       <!-- Toggle Street View Button in top left -->
@@ -423,13 +408,6 @@ const ANCHOR_LNG = -117.863;
         </button>
       </div>
 
-      <!-- Control hints overlay at top right -->
-      <div class="absolute top-20 right-6 p-3 bg-[#12161B]/80 backdrop-blur-md rounded-lg border border-gray-800 text-[9px] font-mono text-gray-400 z-10 select-none flex flex-col gap-1.5">
-        <div class="font-bold text-gray-300 uppercase text-[8px] tracking-wider mb-0.5">Navigation</div>
-        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left Click + Drag</span> Pan Scene</div>
-        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Right Click + Drag</span> Rotate Camera</div>
-        <div class="flex items-center gap-1.5"><span class="text-white font-bold">Scroll Wheel</span> Zoom In/Out</div>
-      </div>
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -1403,10 +1381,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const startPos = this.latLngToMeters(line.coordinates[0].lat, line.coordinates[0].lng);
     const endPos = this.latLngToMeters(line.coordinates[1].lat, line.coordinates[1].lng);
 
-    // Heights (Altitudes) based on class
-    const startHeight = line.class === 'power_line' ? 22 : 11;
-    const endHeight = line.class === 'power_line' ? 22 : 11;
-    const sags = line.class === 'power_line' ? 4 : 1.5; // sagging amplitude
+    // Determine if we are rendering a regional scale grid (like Hawaii) vs a standard local grid
+    const isHawaii = this.projectService.activeProject()?.id === 'HAWAII_GRID';
+    const scaleFactor = isHawaii ? 140 : 8;
+
+    // Heights (Altitudes) based on class (scale up for regional view so they clear ground and are visible)
+    const startHeight = (line.class === 'power_line' ? 22 : 11) * (isHawaii ? 8 : 1);
+    const endHeight = (line.class === 'power_line' ? 22 : 11) * (isHawaii ? 8 : 1);
+    const sags = (line.class === 'power_line' ? 4 : 1.5) * (isHawaii ? 12 : 1.5); // sagging amplitude
 
     // Convert start/end coordinates to THREE vectors
     const p1 = new THREE.Vector3(startPos.x, startHeight, startPos.z);
@@ -1414,12 +1396,12 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Create realistic curves (multiple phases for transmission towers!)
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
-    const conductorSpacing = line.class === 'power_line' ? 4.5 : 0; // horizontal separation
+    const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isHawaii ? 10 : 1.5); // horizontal separation
     
-    // Define physical tube dimensions based on asset class
+    // Define physical tube dimensions based on asset class and scale factor
     const isPowerLine = line.class === 'power_line';
-    const coreRadius = isPowerLine ? 0.22 : 0.12;
-    const glowRadius = isPowerLine ? 0.65 : 0.35;
+    const coreRadius = (isPowerLine ? 0.22 : 0.12) * scaleFactor;
+    const glowRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor;
 
     // Materials: Dark green core and vibrant neon-green glowing outer jacket
     const coreMat = new THREE.MeshBasicMaterial({
@@ -1483,7 +1465,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       }
 
       // Add small animated electron pulse particle traveling along the conductor curve
-      const pulseGeo = new THREE.SphereGeometry(isPowerLine ? 0.28 : 0.18, 8, 8);
+      const pulseGeo = new THREE.SphereGeometry((isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5, 8, 8);
       const pulseMat = new THREE.MeshBasicMaterial({
         color: 0xFFFF00, // Energized golden-yellow pulse to pop against the green glow
         transparent: true,
