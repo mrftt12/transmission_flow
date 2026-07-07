@@ -208,12 +208,14 @@ export class ProjectService {
     });
   }
 
-  updateProjectData(data: ProjectData) {
+  updateProjectData(data: ProjectData, save = true) {
     const active = this.activeProject();
     if (!active) return;
     const updated = { ...active, data, updatedAt: new Date().toISOString() };
     this.activeProject.set(updated);
-    this.saveActiveProject();
+    if (save) {
+      this.saveActiveProject();
+    }
   }
 
   // Triggering simulations asynchronously

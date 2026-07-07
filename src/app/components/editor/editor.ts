@@ -310,22 +310,25 @@ import { SpatialViewComponent } from './spatial-view';
 
             <!-- Bus Bars nodes -->
             @for (bus of activeData().buses; track bus.id) {
+              @let coords = getBusCoords(bus.id)!;
               <g class="cursor-pointer">
                 <!-- Interactive drag area (transparent overlay) -->
                 <rect 
-                  [attr.x]="bus.x - 30" 
-                  [attr.y]="bus.y - 12" 
+                  [attr.x]="coords.x - 30" 
+                  [attr.y]="coords.y - 12" 
                   width="60" 
                   height="24" 
                   fill="transparent"
+                  pointer-events="all"
+                  class="cursor-move"
                   (mousedown)="onBusMouseDown($event, bus)"
                   (click)="selectElement($event, 'bus', bus.id)"
                 />
                 
                 <!-- Bus Bar Rectangle visual -->
                 <rect 
-                  [attr.x]="bus.x - 24" 
-                  [attr.y]="bus.y - 2" 
+                  [attr.x]="coords.x - 24" 
+                  [attr.y]="coords.y - 2" 
                   width="48" 
                   height="4" 
                   [attr.fill]="selectedId() === bus.id ? '#4f98a3' : '#E0E0E0'"
@@ -336,8 +339,8 @@ import { SpatialViewComponent } from './spatial-view';
                 
                 <!-- Bus Label -->
                 <text 
-                  [attr.x]="bus.x" 
-                  [attr.y]="bus.y + 14" 
+                  [attr.x]="coords.x" 
+                  [attr.y]="coords.y + 14" 
                   fill="#ffffff" 
                   class="text-[9px] font-bold text-center font-mono uppercase tracking-wider" 
                   text-anchor="middle"
@@ -348,8 +351,8 @@ import { SpatialViewComponent } from './spatial-view';
                 <!-- Calculated Volts visual flag -->
                 @if (bus.v_mag !== undefined) {
                   <text 
-                    [attr.x]="bus.x" 
-                    [attr.y]="bus.y - 8" 
+                    [attr.x]="coords.x" 
+                    [attr.y]="coords.y - 8" 
                     [attr.fill]="bus.v_mag < 0.95 ? '#ffb040' : (bus.v_mag > 1.05 ? '#ff5f5f' : '#22dae3')"
                     class="text-[8px] font-mono font-bold" 
                     text-anchor="middle"
@@ -846,6 +849,9 @@ export class EditorComponent {
 
   // Dragging bus state
   draggedBus = signal<Bus | null>(null);
+  draggedBusId = signal<string | null>(null);
+  draggedX = signal<number>(0);
+  draggedY = signal<number>(0);
   dragOffsetX = 0;
   dragOffsetY = 0;
 
@@ -926,6 +932,9 @@ export class EditorComponent {
   }
 
   getBusCoords(busId: string): { x: number; y: number } | null {
+    if (this.draggedBusId() === busId) {
+      return { x: this.draggedX(), y: this.draggedY() };
+    }
     const bus = this.activeData().buses.find(b => b.id === busId);
     return bus ? { x: bus.x, y: bus.y } : null;
   }
@@ -958,6 +967,9 @@ export class EditorComponent {
     if (this.activeTool() !== 'pointer') return;
     event.stopPropagation();
     this.draggedBus.set(bus);
+    this.draggedBusId.set(bus.id);
+    this.draggedX.set(bus.x);
+    this.draggedY.set(bus.y);
     
     // Get mouse coordinate in grid space
     const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
@@ -1002,23 +1014,10 @@ export class EditorComponent {
     // Relocate dragged Bus
     const dragged = this.draggedBus();
     if (dragged) {
-      const parent = this.projectService.activeProject();
-      if (parent) {
-        const updatedBuses = parent.data.buses.map(b => {
-          if (b.id === dragged.id) {
-            return {
-              ...b,
-              x: Math.round(gridX - this.dragOffsetX),
-              y: Math.round(gridY - this.dragOffsetY)
-            };
-          }
-          return b;
-        });
-        this.projectService.updateProjectData({
-          ...parent.data,
-          buses: updatedBuses
-        });
-      }
+      const newX = Math.round(gridX - this.dragOffsetX);
+      const newY = Math.round(gridY - this.dragOffsetY);
+      this.draggedX.set(newX);
+      this.draggedY.set(newY);
     }
   }
 
@@ -1026,15 +1025,40 @@ export class EditorComponent {
     if (this.isPanning()) {
       this.isPanning.set(false);
     }
-    if (this.draggedBus()) {
+    const dragged = this.draggedBus();
+    if (dragged) {
+      const finalX = this.draggedX();
+      const finalY = this.draggedY();
+
       this.draggedBus.set(null);
-      this.projectService.saveActiveProject();
+      this.draggedBusId.set(null);
+
+      const parent = this.projectService.activeProject();
+      if (parent) {
+        const updatedBuses = parent.data.buses.map(b => {
+          if (b.id === dragged.id) {
+            return {
+              ...b,
+              x: finalX,
+              y: finalY
+            };
+          }
+          return b;
+        });
+        this.projectService.updateProjectData({
+          ...parent.data,
+          buses: updatedBuses
+        }, true);
+      }
     }
   }
 
   onCanvasMouseLeave() {
     if (this.isPanning()) {
       this.isPanning.set(false);
+    }
+    if (this.draggedBus()) {
+      this.onCanvasMouseUp();
     }
   }
 

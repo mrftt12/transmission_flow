@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 app = FastAPI(
-    title="Power System Suite Core API",
+    title="ElectriSim Core API",
     description="Structured FastAPI Backend for Pandapower simulation and load flow diagnostics",
     version="1.0.0"
 )
