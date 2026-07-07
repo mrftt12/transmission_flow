@@ -243,171 +243,6 @@ const ANCHOR_LNG = -117.863;
     <div class="w-full h-full relative" id="spatial-root-element">
       <!-- 3D Spatial Canvas Holder -->
       <div #canvasHolder class="w-full h-full min-h-[400px] overflow-hidden"></div>
-
-      <!-- HUD and Collapsible Legend at bottom left -->
-      <div class="absolute bottom-6 left-6 flex flex-col gap-3 z-10 w-[320px] font-sans">
-        
-        <!-- Collapsible Map Legend -->
-        <div class="bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-2xl overflow-hidden flex flex-col transition-all duration-300">
-          <!-- Header (Click to toggle) -->
-          <button 
-            (click)="legendExpanded.set(!legendExpanded())"
-            class="w-full p-3 flex items-center justify-between border-b border-[#4f98a3]/10 hover:bg-gray-950/40 transition-colors text-left select-none cursor-pointer"
-          >
-            <div class="flex items-center gap-2">
-              <mat-icon class="text-sm text-[#4f98a3]">map</mat-icon>
-              <span class="text-xs font-bold text-white uppercase tracking-wider">Map Symbology Legend</span>
-            </div>
-            <mat-icon class="text-xs text-gray-400 transform transition-transform duration-200" [class.rotate-180]="legendExpanded()">
-              expand_more
-            </mat-icon>
-          </button>
-
-          <!-- Content -->
-          @if (legendExpanded()) {
-            <div class="p-3 text-[10px] text-gray-300 space-y-3.5 max-h-[300px] overflow-y-auto">
-              
-              <!-- Substations & Nodes -->
-              <div class="space-y-1.5">
-                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Stations & Nodes</div>
-                
-                <div class="flex items-start gap-2.5">
-                  <div class="w-4 h-4 bg-[#4E555C] border border-gray-500 rounded flex-shrink-0 flex items-center justify-center">
-                    <mat-icon class="text-[9px] text-white">apartment</mat-icon>
-                  </div>
-                  <div>
-                    <div class="font-bold text-white">Substations (115 kV Nodes)</div>
-                    <div class="text-[9px] text-gray-400">Industrial concrete pad with terminal racks, reddish bushings, and control enclosures.</div>
-                  </div>
-                </div>
-
-                <div class="flex items-start gap-2.5">
-                  <div class="w-4 h-4 bg-[#B0BAC6] rounded flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-                    <div class="absolute inset-0 border border-yellow-400 rounded-full animate-pulse opacity-80"></div>
-                    <mat-icon class="text-[9px] text-yellow-400">offline_bolt</mat-icon>
-                  </div>
-                  <div>
-                    <div class="font-bold text-white">Generation Sources</div>
-                    <div class="text-[9px] text-gray-400">Heavy turbine systems surrounded by an active glowing electromagnetic energy ring.</div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Transmission vs Distribution -->
-              <div class="space-y-1.5">
-                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Lines & Supports</div>
-                
-                <div class="flex items-start gap-2.5">
-                  <!-- Tower visual symbol -->
-                  <div class="w-4 h-4 bg-[#4f98a3]/20 border border-[#4f98a3]/40 rounded flex-shrink-0 flex flex-col items-center justify-center relative">
-                    <div class="w-1.5 h-1.5 bg-red-500 rounded-full animate-ping absolute top-0.5"></div>
-                    <mat-icon class="text-[9px] text-[#4f98a3]">power</mat-icon>
-                  </div>
-                  <div>
-                    <div class="font-bold text-white flex items-center gap-1.5">
-                      <span>Transmission (115 kV)</span>
-                      <span class="px-1 py-0.5 bg-green-500/10 text-[#39FF14] text-[7px] font-mono rounded">3-Phase</span>
-                    </div>
-                    <div class="text-[9px] text-gray-400">Conductors suspended at 22m with catenary sag and animated charge flow. Supported by 28m steel lattice towers with red flashing warning strobes.</div>
-                  </div>
-                </div>
-
-                <div class="flex items-start gap-2.5">
-                  <!-- Pole visual symbol -->
-                  <div class="w-4 h-4 bg-amber-900/20 border border-amber-800/40 rounded flex-shrink-0 flex items-center justify-center">
-                    <mat-icon class="text-[10px] text-amber-600">vertical_align_center</mat-icon>
-                  </div>
-                  <div>
-                    <div class="font-bold text-white flex items-center gap-1.5">
-                      <span>Distribution (12 kV)</span>
-                      <span class="px-1 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-mono rounded">1-Phase</span>
-                    </div>
-                    <div class="text-[9px] text-gray-400">Single conductor wire suspended at 11m, carrying lower local voltage. Supported by 12m wooden utility poles with glass insulators.</div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Grid Telemetry & Color State -->
-              <div class="space-y-1.5">
-                <div class="text-[8px] uppercase font-mono tracking-wider text-gray-400 font-bold border-b border-gray-800 pb-0.5">Grid Status Indicators</div>
-                <div class="grid grid-cols-2 gap-2 text-[9px] pt-0.5">
-                  <div class="flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-full bg-[#39FF14] shadow-[0_0_6px_#39FF14]"></span>
-                    <span class="text-white">Conductor Glow</span>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-full bg-[#FFFF00] shadow-[0_0_6px_#FFFF00]"></span>
-                    <span class="text-white">Active Power Flow</span>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          }
-        </div>
-
-      </div>
-
-      <!-- Toggle Street View Button in top left -->
-      <div class="absolute top-6 left-6 flex flex-col gap-3 z-10">
-        <button 
-          (click)="toggleStreetView()"
-          [class.border-[#39FF14]]="isStreetViewActive()"
-          [class.text-[#39FF14]]="isStreetViewActive()"
-          [class.shadow-[0_0_12px_rgba(57,255,20,0.35)]]="isStreetViewActive()"
-          [disabled]="!mapInitialized()"
-          class="w-11 h-11 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
-          [title]="!mapInitialized() ? 'Street View requires Map mode with API key' : (isStreetViewActive() ? 'Exit Street View' : 'Toggle Street View')"
-        >
-          <mat-icon class="text-xl group-hover:scale-110 transition-transform">streetview</mat-icon>
-        </button>
-      </div>
-
-      <!-- Compass and Fullscreen control in bottom right -->
-      <div class="absolute bottom-6 right-6 flex flex-col items-center gap-3 z-10">
-        <!-- Compass Needle Button -->
-        <button 
-          (click)="resetHeading()"
-          class="w-12 h-12 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all group cursor-pointer"
-          title="Reset Map Orientation (Face North)"
-        >
-          <div class="relative w-10 h-10 flex items-center justify-center pointer-events-none">
-            <!-- Static Compass Ring / Markings -->
-            <svg class="absolute inset-0 w-full h-full text-gray-500 text-[8px] font-bold font-mono select-none pointer-events-none" viewBox="0 0 100 100">
-              <text x="50" y="16" text-anchor="middle" fill="#E2E8F0" class="font-bold">N</text>
-              <text x="50" y="94" text-anchor="middle" fill="#475569">S</text>
-              <text x="89" y="55" text-anchor="middle" fill="#475569">E</text>
-              <text x="13" y="55" text-anchor="middle" fill="#475569">W</text>
-            </svg>
-            <!-- Rotating Needle -->
-            <div 
-              class="w-8 h-8 flex items-center justify-center transition-transform duration-200 pointer-events-none"
-              [style.transform]="'rotate(' + mapHeading() + 'deg)'"
-            >
-              <svg viewBox="0 0 100 100" class="w-6 h-6">
-                <!-- North Needle (Red) -->
-                <polygon points="50,10 62,50 50,42" fill="#EF4444" />
-                <polygon points="50,10 38,50 50,42" fill="#F87171" />
-                <!-- South Needle (Silver) -->
-                <polygon points="50,90 62,50 50,42" fill="#94A3B8" />
-                <polygon points="50,90 38,50 50,42" fill="#CBD5E1" />
-                <!-- Center Pin -->
-                <circle cx="50" cy="42" r="4" fill="#0F172A" />
-              </svg>
-            </div>
-          </div>
-        </button>
-
-        <!-- Fullscreen Button -->
-        <button 
-          (click)="toggleFullscreen()"
-          class="w-11 h-11 rounded-full bg-[#12161B]/95 hover:bg-[#12161B] border border-[#4f98a3]/20 hover:border-[#4f98a3]/50 shadow-2xl flex items-center justify-center transition-all text-gray-300 hover:text-white group cursor-pointer"
-          [title]="isFullscreen() ? 'Exit Full Screen' : 'Expand to Full Screen'"
-        >
-          <mat-icon class="text-xl group-hover:scale-115 transition-transform">{{ isFullscreen() ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
-        </button>
-      </div>
-
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -894,15 +729,55 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
   private getAnchor() {
     const project = this.projectService.activeProject();
-    if (project && project.id === 'HAWAII_GRID') {
+    if (!project) return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
+    if (project.id === 'HAWAII_GRID') {
       return { lat: 21.43, lng: -157.92, zoom: 11 };
+    }
+    if (project.id === 'WEST_COAST_GRID') {
+      return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
+    }
+    // Calculate geographic center from buses for any custom/imported regional grids (e.g., IEEE grids)
+    const busesWithGeo = project.data.buses.filter(b => b.lat !== undefined && b.lng !== undefined);
+    if (busesWithGeo.length > 0) {
+      let sumLat = 0;
+      let sumLng = 0;
+      let minLat = 90;
+      let maxLat = -90;
+      let minLng = 180;
+      let maxLng = -180;
+      busesWithGeo.forEach(b => {
+        sumLat += b.lat!;
+        sumLng += b.lng!;
+        if (b.lat! < minLat) minLat = b.lat!;
+        if (b.lat! > maxLat) maxLat = b.lat!;
+        if (b.lng! < minLng) minLng = b.lng!;
+        if (b.lng! > maxLng) maxLng = b.lng!;
+      });
+      const avgLat = sumLat / busesWithGeo.length;
+      const avgLng = sumLng / busesWithGeo.length;
+      
+      const latDiff = maxLat - minLat;
+      const lngDiff = maxLng - minLng;
+      const maxDiff = Math.max(latDiff, lngDiff);
+      
+      let zoom = 12;
+      if (maxDiff > 2.0) zoom = 7;
+      else if (maxDiff > 1.0) zoom = 8;
+      else if (maxDiff > 0.4) zoom = 9;
+      else if (maxDiff > 0.1) zoom = 10;
+      else if (maxDiff > 0.05) zoom = 11;
+      else if (maxDiff > 0.02) zoom = 12;
+      else if (maxDiff > 0.01) zoom = 13;
+      else zoom = 14;
+      
+      return { lat: avgLat, lng: avgLng, zoom };
     }
     return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
   }
 
   private getAssets(): InfrastructureAsset[] {
     const project = this.projectService.activeProject();
-    if (!project || project.id !== 'HAWAII_GRID') return ORANGE_ASSETS;
+    if (!project || project.id === 'WEST_COAST_GRID') return ORANGE_ASSETS;
 
     const assets: InfrastructureAsset[] = [];
 
@@ -1381,14 +1256,15 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const startPos = this.latLngToMeters(line.coordinates[0].lat, line.coordinates[0].lng);
     const endPos = this.latLngToMeters(line.coordinates[1].lat, line.coordinates[1].lng);
 
-    // Determine if we are rendering a regional scale grid (like Hawaii) vs a standard local grid
-    const isHawaii = this.projectService.activeProject()?.id === 'HAWAII_GRID';
-    const scaleFactor = isHawaii ? 140 : 8;
+    // Determine if we are rendering a regional scale grid (like Hawaii/IEEE) vs a standard local grid
+    const project = this.projectService.activeProject();
+    const isRegionalGrid = project?.id !== 'WEST_COAST_GRID';
+    const scaleFactor = isRegionalGrid ? 140 : 8;
 
     // Heights (Altitudes) based on class (scale up for regional view so they clear ground and are visible)
-    const startHeight = (line.class === 'power_line' ? 22 : 11) * (isHawaii ? 8 : 1);
-    const endHeight = (line.class === 'power_line' ? 22 : 11) * (isHawaii ? 8 : 1);
-    const sags = (line.class === 'power_line' ? 4 : 1.5) * (isHawaii ? 12 : 1.5); // sagging amplitude
+    const startHeight = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
+    const endHeight = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
+    const sags = (line.class === 'power_line' ? 4 : 1.5) * (isRegionalGrid ? 12 : 1.5); // sagging amplitude
 
     // Convert start/end coordinates to THREE vectors
     const p1 = new THREE.Vector3(startPos.x, startHeight, startPos.z);
@@ -1396,7 +1272,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Create realistic curves (multiple phases for transmission towers!)
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
-    const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isHawaii ? 10 : 1.5); // horizontal separation
+    const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isRegionalGrid ? 10 : 1.5); // horizontal separation
     
     // Define physical tube dimensions based on asset class and scale factor
     const isPowerLine = line.class === 'power_line';

@@ -181,9 +181,9 @@ import { SpatialViewComponent } from './spatial-view';
           <svg 
             #canvasSvg 
             class="w-full h-full cursor-crosshair focus:outline-none overflow-hidden"
-            (mousemove)="onCanvasMouseMove($event)"
-            (mouseup)="onCanvasMouseUp()"
-            (mousedown)="onCanvasMouseDown($event)"
+            (pointermove)="onCanvasMouseMove($event)"
+            (pointerup)="onCanvasMouseUp($event)"
+            (pointerdown)="onCanvasMouseDown($event)"
             (mouseleave)="onCanvasMouseLeave()"
             (wheel)="$event.preventDefault(); onCanvasWheel($event)"
             (click)="onCanvasClick($event)"
@@ -321,7 +321,7 @@ import { SpatialViewComponent } from './spatial-view';
                   fill="transparent"
                   pointer-events="all"
                   class="cursor-move"
-                  (mousedown)="onBusMouseDown($event, bus)"
+                  (pointerdown)="onBusMouseDown($event, bus)"
                   (click)="selectElement($event, 'bus', bus.id)"
                 />
                 
@@ -855,6 +855,21 @@ export class EditorComponent {
   dragOffsetX = 0;
   dragOffsetY = 0;
 
+  // Ultra-high performance O(1) reactive lookup map for bus coordinates
+  busCoordsMap = computed(() => {
+    const map = new Map<string, { x: number; y: number }>();
+    const buses = this.activeData().buses;
+    buses.forEach(b => {
+      map.set(b.id, { x: b.x, y: b.y });
+    });
+    // Overlay currently dragged coordinates instantly
+    const draggedId = this.draggedBusId();
+    if (draggedId) {
+      map.set(draggedId, { x: this.draggedX(), y: this.draggedY() });
+    }
+    return map;
+  });
+
   // Strongly typed selectors for properties form bindings
   selectedBus = computed<Bus | null>(() => {
     const id = this.selectedId();
@@ -932,11 +947,7 @@ export class EditorComponent {
   }
 
   getBusCoords(busId: string): { x: number; y: number } | null {
-    if (this.draggedBusId() === busId) {
-      return { x: this.draggedX(), y: this.draggedY() };
-    }
-    const bus = this.activeData().buses.find(b => b.id === busId);
-    return bus ? { x: bus.x, y: bus.y } : null;
+    return this.busCoordsMap().get(busId) || null;
   }
 
   getDistance(p1: { x: number; y: number }, p2: { x: number; y: number }): number {
@@ -962,10 +973,21 @@ export class EditorComponent {
     return `${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`;
   }
 
-  // Handle bus clicks & drags
-  onBusMouseDown(event: MouseEvent, bus: Bus) {
+  // Handle bus clicks & drags with modern Pointer Capture
+  onBusMouseDown(event: MouseEvent | PointerEvent, bus: Bus) {
     if (this.activeTool() !== 'pointer') return;
     event.stopPropagation();
+
+    // Acquire pointer capture on the clicked element to track dragging reliably even if mouse leaves bounds!
+    try {
+      const target = event.target as HTMLElement;
+      if (target && typeof target.setPointerCapture === 'function' && event instanceof PointerEvent) {
+        target.setPointerCapture(event.pointerId);
+      }
+    } catch {
+      // Skipped
+    }
+
     this.draggedBus.set(bus);
     this.draggedBusId.set(bus.id);
     this.draggedX.set(bus.x);
@@ -980,7 +1002,7 @@ export class EditorComponent {
     this.dragOffsetY = mouseGridY - bus.y;
   }
 
-  onCanvasMouseDown(event: MouseEvent) {
+  onCanvasMouseDown(event: MouseEvent | PointerEvent) {
     // If middle mouse, right mouse, or clicking the empty canvas when pointer tool is active
     if (event.button === 1 || event.button === 2 || (this.activeTool() === 'pointer' && event.target === event.currentTarget)) {
       this.isPanning.set(true);
@@ -993,7 +1015,7 @@ export class EditorComponent {
     }
   }
 
-  onCanvasMouseMove(event: MouseEvent) {
+  onCanvasMouseMove(event: MouseEvent | PointerEvent) {
     const rect = this.canvasSvg.nativeElement.getBoundingClientRect();
     const screenX = event.clientX - rect.left;
     const screenY = event.clientY - rect.top;
@@ -1021,7 +1043,19 @@ export class EditorComponent {
     }
   }
 
-  onCanvasMouseUp() {
+  onCanvasMouseUp(event?: MouseEvent | PointerEvent) {
+    if (event) {
+      // Safely release pointer capture
+      try {
+        const target = event.target as HTMLElement;
+        if (target && typeof target.releasePointerCapture === 'function' && event instanceof PointerEvent) {
+          target.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignored
+      }
+    }
+
     if (this.isPanning()) {
       this.isPanning.set(false);
     }

@@ -1,0 +1,512 @@
+{
+  "id": "IEEE_14",
+  "name": "IEEE 14-Bus Test System",
+  "description": "Standard IEEE 14-bus test system mapped geographically onto the Silicon Valley power transmission grid infrastructure.",
+  "createdAt": "2026-07-01T00:00:00.000Z",
+  "updatedAt": "2026-07-01T00:00:00.000Z",
+  "data": {
+    "buses": [
+      {
+        "id": "BUS_1",
+        "name": "Palo Alto (Slack)",
+        "x": 403.2,
+        "y": 493.7,
+        "base_kv": 138.0,
+        "type": "slack",
+        "lat": 37.4419,
+        "lng": -122.143,
+        "v_mag": 1.06,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_1",
+        "substation_name": "Palo Alto (Slack)"
+      },
+      {
+        "id": "BUS_2",
+        "name": "Menlo Park",
+        "x": 328.3,
+        "y": 474.6,
+        "base_kv": 138.0,
+        "type": "pv",
+        "lat": 37.4529,
+        "lng": -122.1817,
+        "v_mag": 1.045,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_2",
+        "substation_name": "Menlo Park"
+      },
+      {
+        "id": "BUS_3",
+        "name": "Redwood City",
+        "x": 222.4,
+        "y": 418.6,
+        "base_kv": 138.0,
+        "type": "pv",
+        "lat": 37.4852,
+        "lng": -122.2364,
+        "v_mag": 1.01,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_3",
+        "substation_name": "Redwood City"
+      },
+      {
+        "id": "BUS_4",
+        "name": "San Mateo",
+        "x": 50.0,
+        "y": 283.6,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 37.563,
+        "lng": -122.3255,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_4",
+        "substation_name": "San Mateo"
+      },
+      {
+        "id": "BUS_5",
+        "name": "Mountain View",
+        "x": 517.6,
+        "y": 590.5,
+        "base_kv": 138.0,
+        "type": "pq",
+        "lat": 37.3861,
+        "lng": -122.0839,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_5",
+        "substation_name": "Mountain View"
+      },
+      {
+        "id": "BUS_6",
+        "name": "Sunnyvale",
+        "x": 609.7,
+        "y": 620.5,
+        "base_kv": 23.0,
+        "type": "pv",
+        "lat": 37.3688,
+        "lng": -122.0363,
+        "v_mag": 1.07,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_6",
+        "substation_name": "Sunnyvale"
+      },
+      {
+        "id": "BUS_7",
+        "name": "Cupertino",
+        "x": 617.6,
+        "y": 700.0,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.323,
+        "lng": -122.0322,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_7",
+        "substation_name": "Cupertino"
+      },
+      {
+        "id": "BUS_8",
+        "name": "Santa Clara",
+        "x": 766.7,
+        "y": 646.0,
+        "base_kv": 23.0,
+        "type": "pv",
+        "lat": 37.3541,
+        "lng": -121.9552,
+        "v_mag": 1.09,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_8",
+        "substation_name": "Santa Clara"
+      },
+      {
+        "id": "BUS_9",
+        "name": "San Jose",
+        "x": 900.0,
+        "y": 673.6,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.3382,
+        "lng": -121.8863,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_9",
+        "substation_name": "San Jose"
+      },
+      {
+        "id": "BUS_10",
+        "name": "Milpitas",
+        "x": 874.3,
+        "y": 510.4,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.4323,
+        "lng": -121.8996,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_10",
+        "substation_name": "Milpitas"
+      },
+      {
+        "id": "BUS_11",
+        "name": "Fremont",
+        "x": 702.0,
+        "y": 308.7,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.5485,
+        "lng": -121.9886,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_11",
+        "substation_name": "Fremont"
+      },
+      {
+        "id": "BUS_12",
+        "name": "Newark",
+        "x": 602.2,
+        "y": 341.4,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.5297,
+        "lng": -122.0402,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_12",
+        "substation_name": "Newark"
+      },
+      {
+        "id": "BUS_13",
+        "name": "Hayward",
+        "x": 523.6,
+        "y": 100.0,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.6688,
+        "lng": -122.0808,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_13",
+        "substation_name": "Hayward"
+      },
+      {
+        "id": "BUS_14",
+        "name": "Union City",
+        "x": 522.0,
+        "y": 225.8,
+        "base_kv": 23.0,
+        "type": "pq",
+        "lat": 37.5963,
+        "lng": -122.0816,
+        "v_mag": 1.0,
+        "v_ang": 0.0,
+        "substation_id": "SUB_BUS_14",
+        "substation_name": "Union City"
+      }
+    ],
+    "generators": [
+      {
+        "id": "GEN_1",
+        "bus_id": "BUS_1",
+        "name": "Palo Alto Slack Gen",
+        "p_mw": 232.4,
+        "q_mvar": 0.0,
+        "v_set_pu": 1.06
+      },
+      {
+        "id": "GEN_2",
+        "bus_id": "BUS_2",
+        "name": "Menlo Park PV Gen",
+        "p_mw": 40.0,
+        "q_mvar": -42.4,
+        "v_set_pu": 1.045
+      },
+      {
+        "id": "GEN_3",
+        "bus_id": "BUS_3",
+        "name": "Redwood City PV Gen",
+        "p_mw": 0.0,
+        "q_mvar": 25.0,
+        "v_set_pu": 1.01
+      },
+      {
+        "id": "GEN_4",
+        "bus_id": "BUS_6",
+        "name": "Sunnyvale PV Gen",
+        "p_mw": 0.0,
+        "q_mvar": 12.7,
+        "v_set_pu": 1.07
+      },
+      {
+        "id": "GEN_5",
+        "bus_id": "BUS_8",
+        "name": "Santa Clara PV Gen",
+        "p_mw": 0.0,
+        "q_mvar": 17.6,
+        "v_set_pu": 1.09
+      }
+    ],
+    "loads": [
+      {
+        "id": "LOAD_1",
+        "bus_id": "BUS_2",
+        "name": "Menlo Park Load",
+        "p_mw": 21.7,
+        "q_mvar": 12.7
+      },
+      {
+        "id": "LOAD_2",
+        "bus_id": "BUS_3",
+        "name": "Redwood City Load",
+        "p_mw": 94.2,
+        "q_mvar": 19.0
+      },
+      {
+        "id": "LOAD_3",
+        "bus_id": "BUS_4",
+        "name": "San Mateo Load",
+        "p_mw": 47.8,
+        "q_mvar": -3.9
+      },
+      {
+        "id": "LOAD_4",
+        "bus_id": "BUS_5",
+        "name": "Mountain View Load",
+        "p_mw": 7.6,
+        "q_mvar": 1.6
+      },
+      {
+        "id": "LOAD_5",
+        "bus_id": "BUS_6",
+        "name": "Sunnyvale Load",
+        "p_mw": 11.2,
+        "q_mvar": 7.5
+      },
+      {
+        "id": "LOAD_6",
+        "bus_id": "BUS_9",
+        "name": "San Jose Load",
+        "p_mw": 29.5,
+        "q_mvar": 16.6
+      },
+      {
+        "id": "LOAD_7",
+        "bus_id": "BUS_10",
+        "name": "Milpitas Load",
+        "p_mw": 9.0,
+        "q_mvar": 5.8
+      },
+      {
+        "id": "LOAD_8",
+        "bus_id": "BUS_11",
+        "name": "Fremont Load",
+        "p_mw": 3.5,
+        "q_mvar": 1.8
+      },
+      {
+        "id": "LOAD_9",
+        "bus_id": "BUS_12",
+        "name": "Newark Load",
+        "p_mw": 6.1,
+        "q_mvar": 1.6
+      },
+      {
+        "id": "LOAD_10",
+        "bus_id": "BUS_13",
+        "name": "Hayward Load",
+        "p_mw": 13.5,
+        "q_mvar": 5.8
+      },
+      {
+        "id": "LOAD_11",
+        "bus_id": "BUS_14",
+        "name": "Union City Load",
+        "p_mw": 14.9,
+        "q_mvar": 5.0
+      }
+    ],
+    "lines": [
+      {
+        "id": "LINE_1",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_2",
+        "name": "Line Palo Alto - Menlo Park",
+        "r_pu": 0.01938,
+        "x_pu": 0.05917,
+        "length_km": 10.5
+      },
+      {
+        "id": "LINE_2",
+        "from_bus": "BUS_1",
+        "to_bus": "BUS_5",
+        "name": "Line Palo Alto - Mountain View",
+        "r_pu": 0.05403,
+        "x_pu": 0.22304,
+        "length_km": 18.2
+      },
+      {
+        "id": "LINE_3",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_3",
+        "name": "Line Menlo Park - Redwood City",
+        "r_pu": 0.04699,
+        "x_pu": 0.19797,
+        "length_km": 12.1
+      },
+      {
+        "id": "LINE_4",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_4",
+        "name": "Line Menlo Park - San Mateo",
+        "r_pu": 0.05811,
+        "x_pu": 0.17632,
+        "length_km": 22.4
+      },
+      {
+        "id": "LINE_5",
+        "from_bus": "BUS_2",
+        "to_bus": "BUS_5",
+        "name": "Line Menlo Park - Mountain View",
+        "r_pu": 0.05695,
+        "x_pu": 0.17388,
+        "length_km": 14.3
+      },
+      {
+        "id": "LINE_6",
+        "from_bus": "BUS_3",
+        "to_bus": "BUS_4",
+        "name": "Line Redwood City - San Mateo",
+        "r_pu": 0.06701,
+        "x_pu": 0.17103,
+        "length_km": 11.5
+      },
+      {
+        "id": "LINE_7",
+        "from_bus": "BUS_4",
+        "to_bus": "BUS_5",
+        "name": "Line San Mateo - Mountain View",
+        "r_pu": 0.01335,
+        "x_pu": 0.04211,
+        "length_km": 8.7
+      },
+      {
+        "id": "LINE_8",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_11",
+        "name": "Line Sunnyvale - Fremont",
+        "r_pu": 0.09498,
+        "x_pu": 0.1989,
+        "length_km": 24.1
+      },
+      {
+        "id": "LINE_9",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_12",
+        "name": "Line Sunnyvale - Newark",
+        "r_pu": 0.12291,
+        "x_pu": 0.25581,
+        "length_km": 15.6
+      },
+      {
+        "id": "LINE_10",
+        "from_bus": "BUS_6",
+        "to_bus": "BUS_13",
+        "name": "Line Sunnyvale - Hayward",
+        "r_pu": 0.06615,
+        "x_pu": 0.13027,
+        "length_km": 32.4
+      },
+      {
+        "id": "LINE_11",
+        "from_bus": "BUS_9",
+        "to_bus": "BUS_10",
+        "name": "Line San Jose - Milpitas",
+        "r_pu": 0.03181,
+        "x_pu": 0.0845,
+        "length_km": 11.2
+      },
+      {
+        "id": "LINE_12",
+        "from_bus": "BUS_9",
+        "to_bus": "BUS_14",
+        "name": "Line San Jose - Union City",
+        "r_pu": 0.12711,
+        "x_pu": 0.27038,
+        "length_km": 28.5
+      },
+      {
+        "id": "LINE_13",
+        "from_bus": "BUS_10",
+        "to_bus": "BUS_11",
+        "name": "Line Milpitas - Fremont",
+        "r_pu": 0.08205,
+        "x_pu": 0.19207,
+        "length_km": 13.9
+      },
+      {
+        "id": "LINE_14",
+        "from_bus": "BUS_12",
+        "to_bus": "BUS_13",
+        "name": "Line Newark - Hayward",
+        "r_pu": 0.22092,
+        "x_pu": 0.19988,
+        "length_km": 18.3
+      },
+      {
+        "id": "LINE_15",
+        "from_bus": "BUS_13",
+        "to_bus": "BUS_14",
+        "name": "Line Hayward - Union City",
+        "r_pu": 0.17093,
+        "x_pu": 0.34802,
+        "length_km": 10.1
+      }
+    ],
+    "transformers": [
+      {
+        "id": "XFMR_1",
+        "from_bus": "BUS_4",
+        "to_bus": "BUS_7",
+        "name": "Transformer San Mateo - Cupertino",
+        "r_pu": 0.0,
+        "x_pu": 0.20912,
+        "tap": 0.978
+      },
+      {
+        "id": "XFMR_2",
+        "from_bus": "BUS_4",
+        "to_bus": "BUS_9",
+        "name": "Transformer San Mateo - San Jose",
+        "r_pu": 0.0,
+        "x_pu": 0.55618,
+        "tap": 0.969
+      },
+      {
+        "id": "XFMR_3",
+        "from_bus": "BUS_5",
+        "to_bus": "BUS_6",
+        "name": "Transformer Mountain View - Sunnyvale",
+        "r_pu": 0.0,
+        "x_pu": 0.25202,
+        "tap": 0.932
+      },
+      {
+        "id": "XFMR_4",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_8",
+        "name": "Transformer Cupertino - Santa Clara",
+        "r_pu": 0.0,
+        "x_pu": 0.17615,
+        "tap": 1.0
+      },
+      {
+        "id": "XFMR_5",
+        "from_bus": "BUS_7",
+        "to_bus": "BUS_9",
+        "name": "Transformer Cupertino - San Jose",
+        "r_pu": 0.0,
+        "x_pu": 0.11001,
+        "tap": 1.0
+      }
+    ]
+  }
+}

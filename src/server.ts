@@ -6,7 +6,8 @@ import {
 } from '@angular/ssr/node';
 import express from 'express';
 import { join } from 'node:path';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
@@ -110,34 +111,44 @@ const activeProjects: Project[] = [
   }
 ];
 
-// Load Hawaii grid from parsed JSON file
+// Run Python converter script on startup to process any committed grid pickle files
 try {
-  let hawaiiJsonPath = '';
-  const pathsToTry = [
-    join(process.cwd(), 'public/hawaii_grid.json'),
-    join(browserDistFolder, 'hawaii_grid.json'),
-    join(process.cwd(), 'backend/app/hawaii_grid.json'),
-    join(import.meta.dirname, '../../backend/app/hawaii_grid.json'),
-    join(import.meta.dirname, '../backend/app/hawaii_grid.json')
-  ];
-
-  for (const p of pathsToTry) {
-    if (existsSync(p)) {
-      hawaiiJsonPath = p;
-      break;
-    }
-  }
-  
-  if (hawaiiJsonPath) {
-    const hawaiiRaw = readFileSync(hawaiiJsonPath, 'utf8');
-    const hawaiiProject = JSON.parse(hawaiiRaw);
-    activeProjects.push(hawaiiProject);
-    console.log('[SUCCESS] Loaded Hawaii Oahu grid from ' + hawaiiJsonPath);
-  } else {
-    console.warn('[WARN] hawaii_grid.json not found in any of the search paths.');
+  const convertScriptPath = join(process.cwd(), 'backend/app/convert_pkl.py');
+  if (existsSync(convertScriptPath)) {
+    console.log('[STARTUP] Invoking Python converter: backend/app/convert_pkl.py...');
+    execSync('python3 backend/app/convert_pkl.py', { stdio: 'inherit' });
   }
 } catch (err) {
-    console.error('[ERROR] Failed to load Hawaii grid from JSON: ', err);
+  console.error('[WARN] Failed to automatically execute convert_pkl.py on startup:', err);
+}
+
+// Dynamically scan and load all valid .json grid models from backend/app/
+try {
+  const backendAppDir = join(process.cwd(), 'backend/app');
+  if (existsSync(backendAppDir)) {
+    const files = readdirSync(backendAppDir);
+    for (const file of files) {
+      if (file.endsWith('.json')) {
+        const filePath = join(backendAppDir, file);
+        try {
+          const rawData = readFileSync(filePath, 'utf8');
+          const project = JSON.parse(rawData);
+          // Check if project has required grid properties before pushing
+          if (project && project.id && project.data && Array.isArray(project.data.buses)) {
+            // Avoid duplicates
+            if (!activeProjects.some(p => p.id === project.id)) {
+              activeProjects.push(project);
+              console.log(`[SUCCESS] Loaded active grid: ${project.name} [${project.id}] from ${file}`);
+            }
+          }
+        } catch (err) {
+          console.error(`[ERROR] Failed to parse or load project file ${file}:`, err);
+        }
+      }
+    }
+  }
+} catch (err) {
+  console.error('[ERROR] Failed to dynamically load grid files from backend/app:', err);
 }
 
 interface SimulationResult {
