@@ -1,7 +1,7 @@
 {
-  "id": "IEEE_14",
-  "name": "IEEE 14-Bus Test System",
-  "description": "Standard IEEE 14-bus test system mapped geographically onto the Silicon Valley power transmission grid infrastructure.",
+  "id": "IEEE_NETWORK",
+  "name": "Ieee Network",
+  "description": "Custom IEEE power transmission grid imported dynamically from committed network pickle representation.",
   "createdAt": "2026-07-01T00:00:00.000Z",
   "updatedAt": "2026-07-01T00:00:00.000Z",
   "data": {
@@ -15,7 +15,7 @@
         "type": "slack",
         "lat": 37.4419,
         "lng": -122.143,
-        "v_mag": 1.06,
+        "v_mag": 1.0,
         "v_ang": 0.0,
         "substation_id": "SUB_BUS_1",
         "substation_name": "Palo Alto (Slack)"
@@ -29,7 +29,7 @@
         "type": "pv",
         "lat": 37.4529,
         "lng": -122.1817,
-        "v_mag": 1.045,
+        "v_mag": 1.0,
         "v_ang": 0.0,
         "substation_id": "SUB_BUS_2",
         "substation_name": "Menlo Park"
@@ -43,7 +43,7 @@
         "type": "pv",
         "lat": 37.4852,
         "lng": -122.2364,
-        "v_mag": 1.01,
+        "v_mag": 1.0,
         "v_ang": 0.0,
         "substation_id": "SUB_BUS_3",
         "substation_name": "Redwood City"
@@ -85,7 +85,7 @@
         "type": "pv",
         "lat": 37.3688,
         "lng": -122.0363,
-        "v_mag": 1.07,
+        "v_mag": 1.0,
         "v_ang": 0.0,
         "substation_id": "SUB_BUS_6",
         "substation_name": "Sunnyvale"
@@ -113,7 +113,7 @@
         "type": "pv",
         "lat": 37.3541,
         "lng": -121.9552,
-        "v_mag": 1.09,
+        "v_mag": 1.0,
         "v_ang": 0.0,
         "substation_id": "SUB_BUS_8",
         "substation_name": "Santa Clara"
@@ -209,7 +209,7 @@
         "bus_id": "BUS_1",
         "name": "Palo Alto Slack Gen",
         "p_mw": 232.4,
-        "q_mvar": 0.0,
+        "q_mvar": 10.0,
         "v_set_pu": 1.06
       },
       {
@@ -224,7 +224,7 @@
         "id": "GEN_3",
         "bus_id": "BUS_3",
         "name": "Redwood City PV Gen",
-        "p_mw": 0.0,
+        "p_mw": 50.0,
         "q_mvar": 25.0,
         "v_set_pu": 1.01
       },
@@ -232,7 +232,7 @@
         "id": "GEN_4",
         "bus_id": "BUS_6",
         "name": "Sunnyvale PV Gen",
-        "p_mw": 0.0,
+        "p_mw": 50.0,
         "q_mvar": 12.7,
         "v_set_pu": 1.07
       },
@@ -240,7 +240,7 @@
         "id": "GEN_5",
         "bus_id": "BUS_8",
         "name": "Santa Clara PV Gen",
-        "p_mw": 0.0,
+        "p_mw": 50.0,
         "q_mvar": 17.6,
         "v_set_pu": 1.09
       }

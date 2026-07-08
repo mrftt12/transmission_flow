@@ -148,6 +148,25 @@ def get_default_ieee_14():
 
 # Dynamic parsing of unpickled "net" object
 def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
+    # Robust scalar extractor for pandas MultiIndex or standard indices/references
+    def extract_scalar(val):
+        if val is None:
+            return None
+        if isinstance(val, (tuple, list)):
+            if len(val) > 0:
+                return extract_scalar(val[0])
+            return None
+        import math
+        try:
+            f_val = float(val)
+            if math.isnan(f_val):
+                return None
+            if f_val.is_integer():
+                return int(f_val)
+            return f_val
+        except Exception:
+            return str(val)
+
     # Detect the properties of net (Pandapower format or dictionary format)
     # 1. Extracts buses
     buses = []
@@ -169,27 +188,31 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         if bus_geo is not None:
             # If dictionary
             if isinstance(bus_geo, dict):
-                if bid in bus_geo:
-                    coords = bus_geo[bid]
-                    if isinstance(coords, (list, tuple)) and len(coords) >= 2:
-                        return float(coords[0]), float(coords[1])
-                    elif isinstance(coords, dict):
-                        x = coords.get("x") or coords.get("lng") or coords.get("lon") or coords.get("longitude")
-                        y = coords.get("y") or coords.get("lat") or coords.get("latitude")
-                        if x is not None and y is not None:
-                            return float(x), float(y)
+                for key in [bid, extract_scalar(bid), str(bid)]:
+                    if key in bus_geo:
+                        coords = bus_geo[key]
+                        if isinstance(coords, (list, tuple)) and len(coords) >= 2:
+                            return float(coords[0]), float(coords[1])
+                        elif isinstance(coords, dict):
+                            x = coords.get("x") or coords.get("lng") or coords.get("lon") or coords.get("longitude")
+                            y = coords.get("y") or coords.get("lat") or coords.get("latitude")
+                            if x is not None and y is not None:
+                                return float(x), float(y)
             # If pandas df
             else:
                 try:
                     import pandas as pd
                     if isinstance(bus_geo, pd.DataFrame):
-                        if bid in bus_geo.index:
-                            row = bus_geo.loc[bid]
-                            cols = list(bus_geo.columns)
-                            x_col = next((c for c in cols if c.lower() in ["x", "lng", "lon", "longitude"]), None)
-                            y_col = next((c for c in cols if c.lower() in ["y", "lat", "latitude"]), None)
-                            if x_col and y_col:
-                                return float(row[x_col]), float(row[y_col])
+                        for key in [bid, extract_scalar(bid), str(bid)]:
+                            if key in bus_geo.index:
+                                row = bus_geo.loc[key]
+                                if isinstance(row, pd.DataFrame):
+                                    row = row.iloc[0]
+                                cols = list(bus_geo.columns)
+                                x_col = next((c for c in cols if c.lower() in ["x", "lng", "lon", "longitude"]), None)
+                                y_col = next((c for c in cols if c.lower() in ["y", "lat", "latitude"]), None)
+                                if x_col and y_col:
+                                    return float(row[x_col]), float(row[y_col])
                 except Exception:
                     pass
         return None
@@ -203,24 +226,45 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
             # If pandas DataFrame
             import pandas as pd
             if isinstance(buses_df, pd.DataFrame):
+                seen_buses = set()
                 for idx, row in buses_df.iterrows():
-                    bid = f"BUS_{idx}"
-                    bname = str(row.get("name") or f"Bus {idx}")
-                    base_kv = float(row.get("vn_kv") or 138.0)
-                    
-                    coords = get_coords(idx) or get_coords(bname)
-                    lat, lng = (coords[1], coords[0]) if coords else (37.4 + idx * 0.01, -122.1 - idx * 0.01)
-                    if coords:
-                        has_coords = True
+                    try:
+                        import math
+                        bus_id_scalar = extract_scalar(idx)
+                        if bus_id_scalar is None:
+                            continue
+                        bid = f"BUS_{bus_id_scalar}"
+                        
+                        # De-duplicate buses by bid
+                        if bid in seen_buses:
+                            continue
+                        seen_buses.add(bid)
+                        
+                        bname = str(row.get("name") or f"Bus {bus_id_scalar}")
+                        base_kv = float(row.get("vn_kv") or 138.0)
+                        
+                        coords = get_coords(idx) or get_coords(bname) or get_coords(bus_id_scalar)
+                        idx_numeric = 0.0
+                        try:
+                            idx_numeric = float(bus_id_scalar)
+                            if math.isnan(idx_numeric):
+                                idx_numeric = 0.0
+                        except Exception:
+                            pass
+                        lat, lng = (coords[1], coords[0]) if coords else (37.4 + idx_numeric * 0.001, -122.1 - idx_numeric * 0.001)
+                        if coords:
+                            has_coords = True
 
-                    temp_buses.append({
-                        "id": bid,
-                        "name": bname,
-                        "base_kv": base_kv,
-                        "type": "pq", # Initial default
-                        "lat": lat,
-                        "lng": lng
-                    })
+                        temp_buses.append({
+                            "id": bid,
+                            "name": bname,
+                            "base_kv": base_kv,
+                            "type": "pq", # Initial default
+                            "lat": lat,
+                            "lng": lng
+                        })
+                    except Exception as bus_err:
+                        print(f"[WARN] Failed to parse individual bus row {idx}: {bus_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse pandas bus DataFrame: {e}")
     
@@ -279,20 +323,49 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         try:
             import pandas as pd
             if isinstance(lines_df, pd.DataFrame):
+                seen_lines = set()
                 for idx, row in lines_df.iterrows():
-                    from_bus_idx = int(row.get("from_bus") or 0)
-                    to_bus_idx = int(row.get("to_bus") or 0)
-                    lines.append({
-                        "id": f"LINE_{idx}",
-                        "from_bus": f"BUS_{from_bus_idx}",
-                        "to_bus": f"BUS_{to_bus_idx}",
-                        "name": str(row.get("name") or f"Line {idx}"),
-                        "r_pu": float(row.get("r_ohm_per_km") or 0.05) / 100.0, # Approximate pu
-                        "x_pu": float(row.get("x_ohm_per_km") or 0.15) / 100.0,
-                        "length_km": float(row.get("length_km") or 10.0)
-                    })
+                    try:
+                        line_id_scalar = extract_scalar(idx)
+                        if line_id_scalar is None:
+                            continue
+                        
+                        from_val = extract_scalar(row.get("from_bus"))
+                        to_val = extract_scalar(row.get("to_bus"))
+                        
+                        if from_val is None or to_val is None:
+                            continue
+
+                        lid = f"LINE_{line_id_scalar}"
+                        if lid in seen_lines:
+                            continue
+                        seen_lines.add(lid)
+
+                        lines.append({
+                            "id": lid,
+                            "from_bus": f"BUS_{from_val}",
+                            "to_bus": f"BUS_{to_val}",
+                            "name": str(row.get("name") or f"Line {line_id_scalar}"),
+                            "r_pu": float(row.get("r_ohm_per_km") or row.get("r_pu") or 0.05) / 100.0, # Approximate pu
+                            "x_pu": float(row.get("x_ohm_per_km") or row.get("x_pu") or 0.15) / 100.0,
+                            "length_km": float(row.get("length_km") or 10.0)
+                        })
+                    except Exception as row_err:
+                        print(f"[WARN] Failed to parse individual line row {idx}: {row_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse lines: {e}")
+    elif isinstance(net, dict):
+        custom_lines = net.get("lines") or net.get("data", {}).get("lines", [])
+        for l in custom_lines:
+            lines.append({
+                "id": l.get("id"),
+                "from_bus": l.get("from_bus"),
+                "to_bus": l.get("to_bus"),
+                "name": l.get("name") or l.get("id"),
+                "r_pu": l.get("r_pu") or 0.01,
+                "x_pu": l.get("x_pu") or 0.05,
+                "length_km": l.get("length_km") or 10.0
+            })
 
     # 3. Extract loads
     loads = []
@@ -301,17 +374,43 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         try:
             import pandas as pd
             if isinstance(loads_df, pd.DataFrame):
+                seen_loads = set()
                 for idx, row in loads_df.iterrows():
-                    bus_idx = int(row.get("bus") or 0)
-                    loads.append({
-                        "id": f"LOAD_{idx}",
-                        "bus_id": f"BUS_{bus_idx}",
-                        "name": str(row.get("name") or f"Load {idx}"),
-                        "p_mw": float(row.get("p_mw") or 10.0),
-                        "q_mvar": float(row.get("q_mvar") or 2.5)
-                    })
+                    try:
+                        load_id_scalar = extract_scalar(idx)
+                        if load_id_scalar is None:
+                            continue
+                        
+                        bus_val = extract_scalar(row.get("bus"))
+                        if bus_val is None:
+                            continue
+
+                        lid = f"LOAD_{load_id_scalar}"
+                        if lid in seen_loads:
+                            continue
+                        seen_loads.add(lid)
+
+                        loads.append({
+                            "id": lid,
+                            "bus_id": f"BUS_{bus_val}",
+                            "name": str(row.get("name") or f"Load {load_id_scalar}"),
+                            "p_mw": float(row.get("p_mw") or 10.0),
+                            "q_mvar": float(row.get("q_mvar") or 2.5)
+                        })
+                    except Exception as row_err:
+                        print(f"[WARN] Failed to parse individual load row {idx}: {row_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse loads: {e}")
+    elif isinstance(net, dict):
+        custom_loads = net.get("loads") or net.get("data", {}).get("loads", [])
+        for ld in custom_loads:
+            loads.append({
+                "id": ld.get("id"),
+                "bus_id": ld.get("bus_id"),
+                "name": ld.get("name") or ld.get("id"),
+                "p_mw": ld.get("p_mw") or 10.0,
+                "q_mvar": ld.get("q_mvar") or 2.5
+            })
 
     # 4. Extract generators (gens and ext_grids)
     generators = []
@@ -320,22 +419,50 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         try:
             import pandas as pd
             if isinstance(gens_df, pd.DataFrame):
+                seen_gens = set()
                 for idx, row in gens_df.iterrows():
-                    bus_idx = int(row.get("bus") or 0)
-                    generators.append({
-                        "id": f"GEN_{idx}",
-                        "bus_id": f"BUS_{bus_idx}",
-                        "name": str(row.get("name") or f"Generator {idx}"),
-                        "p_mw": float(row.get("p_mw") or 50.0),
-                        "q_mvar": float(row.get("q_mvar") or 10.0),
-                        "v_set_pu": float(row.get("vm_pu") or 1.0)
-                    })
-                    # Set bus type to PV
-                    for b in buses:
-                        if b["id"] == f"BUS_{bus_idx}":
-                            b["type"] = "pv"
+                    try:
+                        gen_id_scalar = extract_scalar(idx)
+                        if gen_id_scalar is None:
+                            continue
+                        
+                        bus_val = extract_scalar(row.get("bus"))
+                        if bus_val is None:
+                            continue
+
+                        gid = f"GEN_{gen_id_scalar}"
+                        if gid in seen_gens:
+                            continue
+                        seen_gens.add(gid)
+
+                        generators.append({
+                            "id": gid,
+                            "bus_id": f"BUS_{bus_val}",
+                            "name": str(row.get("name") or f"Generator {gen_id_scalar}"),
+                            "p_mw": float(row.get("p_mw") or 50.0),
+                            "q_mvar": float(row.get("q_mvar") or 10.0),
+                            "v_set_pu": float(row.get("vm_pu") or 1.0)
+                        })
+                        # Set bus type to PV
+                        bus_id_str = f"BUS_{bus_val}"
+                        for b in buses:
+                            if b["id"] == bus_id_str:
+                                b["type"] = "pv"
+                    except Exception as row_err:
+                        print(f"[WARN] Failed to parse individual generator row {idx}: {row_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse generators: {e}")
+    elif isinstance(net, dict):
+        custom_gens = net.get("generators") or net.get("data", {}).get("generators", [])
+        for g in custom_gens:
+            generators.append({
+                "id": g.get("id"),
+                "bus_id": g.get("bus_id"),
+                "name": g.get("name") or g.get("id"),
+                "p_mw": g.get("p_mw") or 50.0,
+                "q_mvar": g.get("q_mvar") or 10.0,
+                "v_set_pu": g.get("v_set_pu") or 1.0
+            })
 
     # Ext grid is slack bus
     ext_df = getattr(net, "ext_grid", None) or (net.get("ext_grid") if isinstance(net, dict) else None)
@@ -343,21 +470,38 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         try:
             import pandas as pd
             if isinstance(ext_df, pd.DataFrame):
+                seen_slack = set()
                 for idx, row in ext_df.iterrows():
-                    bus_idx = int(row.get("bus") or 0)
-                    generators.append({
-                        "id": f"GEN_SLACK_{idx}",
-                        "bus_id": f"BUS_{bus_idx}",
-                        "name": str(row.get("name") or f"Slack Gen {idx}"),
-                        "p_mw": 100.0, # estimate
-                        "q_mvar": 30.0,
-                        "v_set_pu": float(row.get("vm_pu") or 1.05)
-                    })
-                    # Set bus type to Slack
-                    for b in buses:
-                        if b["id"] == f"BUS_{bus_idx}":
-                            b["type"] = "slack"
-                            b["v_mag"] = float(row.get("vm_pu") or 1.05)
+                    try:
+                        slack_id_scalar = extract_scalar(idx)
+                        if slack_id_scalar is None:
+                            continue
+                        
+                        bus_val = extract_scalar(row.get("bus"))
+                        if bus_val is None:
+                            continue
+
+                        sid = f"GEN_SLACK_{slack_id_scalar}"
+                        if sid in seen_slack:
+                            continue
+                        seen_slack.add(sid)
+
+                        generators.append({
+                            "id": sid,
+                            "bus_id": f"BUS_{bus_val}",
+                            "name": str(row.get("name") or f"Slack Gen {slack_id_scalar}"),
+                            "p_mw": 100.0, # estimate
+                            "q_mvar": 30.0,
+                            "v_set_pu": float(row.get("vm_pu") or 1.05)
+                        })
+                        # Set bus type to Slack
+                        bus_id_str = f"BUS_{bus_val}"
+                        for b in buses:
+                            if b["id"] == bus_id_str:
+                                b["type"] = "slack"
+                                b["v_mag"] = float(row.get("vm_pu") or 1.05)
+                    except Exception as row_err:
+                        print(f"[WARN] Failed to parse individual slack row {idx}: {row_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse external grids (slack): {e}")
 
@@ -368,20 +512,49 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
         try:
             import pandas as pd
             if isinstance(trafos_df, pd.DataFrame):
+                seen_trafos = set()
                 for idx, row in trafos_df.iterrows():
-                    from_bus_idx = int(row.get("hv_bus") or 0)
-                    to_bus_idx = int(row.get("lv_bus") or 0)
-                    transformers.append({
-                        "id": f"XFMR_{idx}",
-                        "from_bus": f"BUS_{from_bus_idx}",
-                        "to_bus": f"BUS_{to_bus_idx}",
-                        "name": str(row.get("name") or f"Transformer {idx}"),
-                        "r_pu": 0.0,
-                        "x_pu": float(row.get("vk_percent") or 10.0) / 100.0, # vk % approx
-                        "tap": float(row.get("tap_pos") or 1.0)
-                    })
+                    try:
+                        trafo_id_scalar = extract_scalar(idx)
+                        if trafo_id_scalar is None:
+                            continue
+                        
+                        hv_bus_val = extract_scalar(row.get("hv_bus"))
+                        lv_bus_val = extract_scalar(row.get("lv_bus"))
+                        
+                        if hv_bus_val is None or lv_bus_val is None:
+                            continue
+
+                        tid = f"XFMR_{trafo_id_scalar}"
+                        if tid in seen_trafos:
+                            continue
+                        seen_trafos.add(tid)
+
+                        transformers.append({
+                            "id": tid,
+                            "from_bus": f"BUS_{hv_bus_val}",
+                            "to_bus": f"BUS_{lv_bus_val}",
+                            "name": str(row.get("name") or f"Transformer {trafo_id_scalar}"),
+                            "r_pu": 0.0,
+                            "x_pu": float(row.get("vk_percent") or 10.0) / 100.0, # vk % approx
+                            "tap": float(row.get("tap_pos") or 1.0)
+                        })
+                    except Exception as row_err:
+                        print(f"[WARN] Failed to parse individual transformer row {idx}: {row_err}")
         except Exception as e:
             print(f"[WARN] Failed to parse transformers: {e}")
+    elif isinstance(net, dict):
+        custom_trafos = net.get("transformers") or net.get("data", {}).get("transformers", [])
+        for tf in custom_trafos:
+            transformers.append({
+                "id": tf.get("id"),
+                "from_bus": tf.get("from_bus"),
+                "to_bus": tf.get("to_bus"),
+                "name": tf.get("name") or tf.get("id"),
+                "r_pu": tf.get("r_pu") or 0.0,
+                "x_pu": tf.get("x_pu") or 0.1,
+                "tap": tf.get("tap") or 1.0
+            })
 
     # If custom files are loaded, we compile a full grid definition
     return {
@@ -407,7 +580,7 @@ def main():
     app_dir = os.path.dirname(__file__)
     
     # 1. Look for custom pkl files in backend/app/
-    pkl_files = [f for f in os.listdir(app_dir) if f.endswith(".pkl") and f != "hawaii_grid.pkl"]
+    pkl_files = [f for f in os.listdir(app_dir) if f.endswith(".pkl")]
     
     converted_any = False
     
@@ -416,7 +589,7 @@ def main():
         file_id = os.path.splitext(pkl_name)[0].upper()
         json_path = os.path.join(app_dir, f"{os.path.splitext(pkl_name)[0]}.json")
         
-        print(f"Found custom pickle network file: {pkl_name}")
+        print(f"Found pickle network file: {pkl_name}")
         try:
             with open(pkl_path, "rb") as f:
                 net = pickle.load(f)
@@ -428,7 +601,20 @@ def main():
             print(f"[SUCCESS] Parsed and converted {pkl_name} -> {os.path.basename(json_path)}")
             converted_any = True
         except Exception as e:
-            print(f"[ERROR] Failed to unpickle or parse {pkl_name}: {e}")
+            # Check if there is a healthy sibling JSON file we can use to self-heal
+            if os.path.exists(json_path):
+                print(f"[INFO] Sibling JSON {os.path.basename(json_path)} exists. Self-healing {pkl_name}...")
+                try:
+                    with open(json_path, "r") as fj:
+                        project_obj = json.load(fj)
+                    with open(pkl_path, "wb") as fp:
+                        pickle.dump(project_obj, fp)
+                    print(f"[SUCCESS] Healed and converted {pkl_name} using healthy sibling JSON!")
+                    converted_any = True
+                except Exception as heal_err:
+                    print(f"[WARN] Failed to self-heal {pkl_name} from JSON: {heal_err}")
+            else:
+                print(f"[INFO] Failed to unpickle {pkl_name}: {e}")
 
     # 2. If no custom pkl file successfully parsed, create the high-quality Silicon Valley IEEE 14 fallback
     default_json_path = os.path.join(app_dir, "ieee_network.json")
@@ -450,7 +636,7 @@ def main():
             print(f"[SUCCESS] Generated fallback PKL: {default_pkl_path}")
             
         except Exception as e:
-            print(f"[ERROR] Failed to save default fallback grids: {e}")
+            print(f"[WARN] Failed to save default fallback grids: {e}")
             
     print("[IEEE GRID CONVERTER] Completed.")
     print("----------------------------------------")

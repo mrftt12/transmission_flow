@@ -107,17 +107,25 @@ projects_store: List[Dict[str, Any]] = [
     }
 ]
 
-# Load Hawaii grid from json if exists
+# Load all converted JSON grids in backend/app/
 try:
-    hawaii_json_path = os.path.join(os.path.dirname(__file__), "hawaii_grid.json")
-    if os.path.exists(hawaii_json_path):
-        with open(hawaii_json_path, "r") as f:
-            hawaii_project = json.load(f)
-            # Add to projects_store
-            projects_store.insert(0, hawaii_project)
-            print("[SUCCESS] Loaded Hawaii Oahu grid from hawaii_grid.json into Python store!")
+    app_dir = os.path.dirname(__file__)
+    loaded_files = []
+    for filename in sorted(os.listdir(app_dir)):
+        if filename.endswith(".json") and filename != "package.json":
+            json_path = os.path.join(app_dir, filename)
+            with open(json_path, "r") as f:
+                grid_project = json.load(f)
+                # Check if this grid has valid project keys to avoid loading arbitrary JSONs
+                if isinstance(grid_project, dict) and "id" in grid_project and "data" in grid_project:
+                    # Avoid duplicate loads
+                    if not any(p.get("id") == grid_project.get("id") for p in projects_store):
+                        projects_store.insert(0, grid_project)
+                        loaded_files.append(filename)
+    if loaded_files:
+        print(f"[SUCCESS] Loaded custom grids from {', '.join(loaded_files)} into Python store!")
 except Exception as e:
-    print(f"[ERROR] Failed to load Hawaii grid: {e}")
+    print(f"[ERROR] Failed to load custom grids: {e}")
 
 jobs_store: Dict[str, Dict[str, Any]] = {}
 
