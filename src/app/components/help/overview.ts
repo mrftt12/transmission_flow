@@ -37,7 +37,7 @@ import { RouterLink } from '@angular/router';
         <h2 class="text-sm uppercase tracking-widest text-app-text-bright font-semibold">Underlying principles</h2>
         <ul class="space-y-2 text-sm text-app-muted pl-4 list-disc">
           <li>The UI and solver are connected by a shared <span class="text-app-text">grid state</span> model.</li>
-          <li>Edits update local state first, then persist through explicit actions or auto-save paths.</li>
+          <li>Edits update local state first; use <span class="text-app-text">Save Changes</span> to persist the network to the backend.</li>
           <li>Analysis calls are asynchronous jobs: submit, wait/poll for completion, then render result payload.</li>
           <li>Safety checks are rule-based thresholds and fallback messages for missing/invalid model elements.</li>
         </ul>

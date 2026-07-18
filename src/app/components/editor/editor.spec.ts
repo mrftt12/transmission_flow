@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -91,10 +91,20 @@ function makeLine(id: string, coordinates?: Line['coordinates']): Line {
 
 describe('EditorComponent SLD rendering', () => {
   let gridState: GridStateService;
+  let themeSignal: WritableSignal<'dark' | 'light'>;
+  let projectDirtySignal: WritableSignal<boolean>;
+  let projectSavingSignal: WritableSignal<boolean>;
+  let projectSaveErrorSignal: WritableSignal<string | null>;
+  let saveActiveProjectMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     gridState = new GridStateService();
     gridState.setActiveProject(TEST_PROJECT);
+    themeSignal = signal<'dark' | 'light'>('dark');
+    projectDirtySignal = signal(false);
+    projectSavingSignal = signal(false);
+    projectSaveErrorSignal = signal<string | null>(null);
+    saveActiveProjectMock = vi.fn().mockResolvedValue(TEST_PROJECT);
 
     await TestBed.configureTestingModule({
       imports: [EditorComponent],
@@ -112,14 +122,17 @@ describe('EditorComponent SLD rendering', () => {
           provide: ProjectService,
           useValue: {
             updateProjectData: vi.fn(),
-            saveActiveProject: vi.fn(),
+            saveActiveProject: saveActiveProjectMock,
+            hasUnsavedChanges: projectDirtySignal,
+            isSavingProject: projectSavingSignal,
+            saveError: projectSaveErrorSignal,
             runAnalysis: vi.fn(),
           },
         },
         {
           provide: Theme,
           useValue: {
-            currentTheme: signal<'dark' | 'light'>('dark'),
+            currentTheme: themeSignal,
             toggleTheme: vi.fn(),
           },
         },
@@ -195,6 +208,57 @@ describe('EditorComponent SLD rendering', () => {
     expect(content.querySelectorAll('text').length).toBeGreaterThan(0);
     expect(toggle.textContent).toContain('Hide Labels');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('updates the SLD workspace and SVG contrast tokens when the theme changes', () => {
+    const fixture = renderProject();
+    const root = fixture.nativeElement as HTMLElement;
+    const workspace = root.querySelector('#sld-workspace') as HTMLElement;
+    const busLabel = root.querySelector('[data-bus-id="BUS_1"] text') as SVGTextElement;
+
+    expect(workspace.getAttribute('data-sld-theme')).toBe('dark');
+    expect(workspace.classList.contains('sld-workspace')).toBe(true);
+    expect(root.querySelector('#view-mode-selector-hud')?.classList.contains('sld-floating-panel')).toBe(true);
+    expect(root.querySelector('#sld-east-pane')?.classList.contains('bg-app-surface')).toBe(true);
+    expect(root.querySelector('#sld-south-pane')?.classList.contains('bg-app-surface')).toBe(true);
+    expect(busLabel.getAttribute('fill')).toBe('var(--sld-label)');
+
+    themeSignal.set('light');
+    fixture.detectChanges();
+
+    expect(workspace.getAttribute('data-sld-theme')).toBe('light');
+    expect(root.querySelector('.sld-navigation')?.classList.contains('sld-floating-panel')).toBe(true);
+  });
+
+  it('enables Save only for changed network state and reports the request state', () => {
+    const fixture = renderProject();
+    const button = fixture.nativeElement.querySelector('#save-project-btn') as HTMLButtonElement;
+
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('data-save-state')).toBe('saved');
+    expect(button.textContent).toContain('Saved');
+
+    projectDirtySignal.set(true);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('data-save-state')).toBe('dirty');
+    expect(button.textContent).toContain('Save Changes');
+
+    button.click();
+    expect(saveActiveProjectMock).toHaveBeenCalledTimes(1);
+
+    projectSavingSignal.set(true);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('data-save-state')).toBe('saving');
+    expect(button.textContent).toContain('Saving');
+
+    projectSavingSignal.set(false);
+    projectSaveErrorSignal.set('Save failed');
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('data-save-state')).toBe('error');
+    expect(button.textContent).toContain('Retry Save');
   });
 
   it('keeps heatmap controls hidden until a simulation result exists', () => {

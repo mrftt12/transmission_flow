@@ -105,12 +105,24 @@ interface AxisTransform {
 
             <button 
               (click)="saveProject()"
-              class="px-3 py-1.5 bg-app-input-bg hover:bg-app-surface-hover border border-app-border text-[10px] uppercase font-bold tracking-widest rounded-md text-app-text-bright transition-all flex items-center gap-1 cursor-pointer"
+              [disabled]="projectService.isSavingProject() || !projectService.hasUnsavedChanges()"
+              [attr.aria-busy]="projectService.isSavingProject()"
+              [attr.data-save-state]="projectService.isSavingProject() ? 'saving' : (projectService.saveError() ? 'error' : (projectService.hasUnsavedChanges() ? 'dirty' : 'saved'))"
+              [title]="projectService.saveError() || (projectService.hasUnsavedChanges() ? 'Save network changes' : 'Network state is saved')"
+              [class]="'px-3 py-1.5 border text-[10px] uppercase font-bold tracking-widest rounded-md transition-all flex items-center gap-1 ' + (projectService.hasUnsavedChanges() ? 'bg-[#4f98a3] hover:bg-[#3d7f8a] border-[#4f98a3] text-[#071014] cursor-pointer' : 'bg-app-input-bg border-app-border text-app-muted cursor-default')"
+              id="save-project-btn"
             >
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
-              </svg>
-              Save
+              @if (projectService.isSavingProject()) {
+                <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle class="opacity-30" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"></circle>
+                  <path class="opacity-90" fill="currentColor" d="M21 12a9 9 0 00-9-9v3a6 6 0 016 6h3z"></path>
+                </svg>
+              } @else {
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
+                </svg>
+              }
+              {{ projectService.isSavingProject() ? 'Saving' : (projectService.saveError() ? 'Retry Save' : (projectService.hasUnsavedChanges() ? 'Save Changes' : 'Saved')) }}
             </button>
             <div class="w-8 h-8 rounded-full bg-app-surface border border-app-border flex items-center justify-center font-bold text-xs text-[#4f98a3]" [title]="authService.user()?.name">
               {{ authService.user()?.name?.substring(0, 2) || 'EN' }}
@@ -123,7 +135,7 @@ interface AxisTransform {
       <div class="flex flex-1 overflow-hidden">
         
         <!-- Left Sidebar Toolbar (mxGraph/Library modernization) -->
-        <nav class="w-16 flex flex-col items-center py-6 gap-6 border-r border-[#4f98a3]/10 bg-[#0F1216] shrink-0">
+        <nav class="w-16 flex flex-col items-center py-6 gap-6 border-r border-app-border bg-app-surface shrink-0 transition-colors duration-300">
           <button 
             (click)="setTool('pointer')"
             [class]="getToolClass('pointer')"
@@ -192,20 +204,22 @@ interface AxisTransform {
 
         <!-- Dynamic Grid Canvas (Primary SVGs) -->
         <main 
-          class="flex-1 relative bg-[#0A0C0E] bg-[radial-gradient(#1A2026_1px,transparent_1px)] [background-size:24px_24px] overflow-hidden select-none"
+          id="sld-workspace"
+          class="sld-workspace flex-1 relative overflow-hidden select-none"
+          [attr.data-sld-theme]="theme.currentTheme()"
         >
           <!-- View Mode Switcher HUD -->
-          <div class="absolute top-4 right-12 p-1 bg-[#12161B]/95 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-30 flex items-center gap-1" id="view-mode-selector-hud">
+          <div class="sld-floating-panel absolute top-4 right-12 p-1 backdrop-blur-md rounded-xl border shadow-xl pointer-events-auto z-30 flex items-center gap-1" id="view-mode-selector-hud">
             <button 
               (click)="viewMode.set('sld')"
-              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'sld' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'text-gray-400 hover:text-white hover:bg-gray-800')"
+              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'sld' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'sld-mode-button')"
               id="view-mode-sld-btn"
             >
               SLD
             </button>
             <button 
               (click)="viewMode.set('map')"
-              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'map' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'text-gray-400 hover:text-white hover:bg-gray-800')"
+              [class]="'px-3 py-1 rounded-lg text-[9px] uppercase font-mono font-bold tracking-wider transition-all cursor-pointer ' + (viewMode() === 'map' ? 'bg-[#4f98a3] text-gray-950 shadow-[0_0_10px_rgba(79,152,163,0.3)] font-extrabold' : 'sld-mode-button')"
               id="view-mode-map-btn"
             >
               Map (3D)
@@ -216,7 +230,7 @@ interface AxisTransform {
           @if (gridState.simulationResults()) {
             <section
             id="heatmap-selector-hud"
-            class="absolute top-[3.75rem] right-12 z-30 flex items-center gap-1 rounded-lg border border-[#4f98a3]/25 bg-[#10151A]/95 p-1 shadow-xl backdrop-blur-md"
+            class="sld-floating-panel absolute top-[3.75rem] right-12 z-30 flex items-center gap-1 rounded-lg border p-1 shadow-xl backdrop-blur-md"
             aria-label="Power flow heatmap"
             [attr.data-heatmap-mode]="heatmapMode()"
           >
@@ -239,25 +253,25 @@ interface AxisTransform {
             @if (activeHeatmapScale(); as scale) {
               <section
               id="heatmap-legend"
-              class="absolute top-[6.35rem] right-12 z-30 w-72 rounded-lg border border-[#4f98a3]/30 bg-[#10151A]/95 px-2.5 py-2 font-mono shadow-2xl backdrop-blur-md"
+              class="sld-floating-panel absolute top-[6.35rem] right-12 z-30 w-72 rounded-lg border px-2.5 py-2 font-mono shadow-2xl backdrop-blur-md"
               [attr.data-heatmap-mode]="heatmapMode()"
               aria-live="polite"
             >
               <div class="mb-1.5 flex items-start justify-between gap-2">
                 <div class="min-w-0" data-heatmap-legend-heading>
-                  <div class="whitespace-nowrap text-[8px] font-bold tracking-[0.12em] text-gray-100">{{ scale.title }}</div>
+                  <div class="sld-strong whitespace-nowrap text-[8px] font-bold tracking-[0.12em]">{{ scale.title }}</div>
                   <div class="mt-0.5 whitespace-nowrap text-[7px] font-semibold tracking-[0.1em] text-[#7BC2CC]">{{ scale.unit }}</div>
                 </div>
-                <div class="shrink-0 pt-0.5 text-right text-[7px] text-gray-400" data-heatmap-summary>
+                <div class="shrink-0 pt-0.5 text-right text-[7px]" data-heatmap-summary>
                   {{ heatmapSummary().count }} · {{ heatmapSummary().range }}
                 </div>
               </div>
               <div
-                class="h-2 rounded-sm border border-white/20 shadow-[0_0_9px_rgba(79,152,163,0.16)]"
+                class="sld-divider h-2 rounded-sm border shadow-[0_0_9px_rgba(79,152,163,0.16)]"
                 [style.background]="activeHeatmapGradient()"
                 data-heatmap-gradient
               ></div>
-              <div class="mt-1 flex justify-between text-[7px] font-semibold text-gray-300">
+              <div class="sld-strong mt-1 flex justify-between text-[7px] font-semibold">
                 @for (stop of scale.stops; track stop.value) {
                   <span>{{ stop.label }}</span>
                 }
@@ -268,33 +282,33 @@ interface AxisTransform {
 
           @if (viewMode() === 'sld') {
           <!-- SLD Navigation Guide / Control overlay at top-left of the canvas (only if viewMode is sld) -->
-          <div class="absolute top-4 left-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] text-gray-400 select-none">
-            <div class="font-bold text-gray-300 uppercase text-[8px] tracking-wider">SLD NAVIGATION</div>
-            <div class="flex items-center gap-1.5"><span class="text-white font-bold">Left/Right Click + Drag</span> Pan Canvas</div>
-            <div class="flex items-center gap-1.5"><span class="text-white font-bold">Scroll Wheel</span> Zoom In/Out</div>
-            <div class="flex items-center gap-1.5 mt-1 border-t border-gray-800 pt-1.5">
-              <button (click)="zoomSld(1.2)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">+</button>
-              <button (click)="zoomSld(0.8)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">-</button>
-              <button (click)="resetSldView()" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer text-[8px]">Reset</button>
+          <div class="sld-floating-panel sld-navigation absolute top-4 left-4 p-3 backdrop-blur-md rounded-xl border shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] select-none">
+            <div class="sld-strong font-bold uppercase text-[8px] tracking-wider">SLD NAVIGATION</div>
+            <div class="flex items-center gap-1.5"><span class="sld-strong font-bold">Left/Right Click + Drag</span> Pan Canvas</div>
+            <div class="flex items-center gap-1.5"><span class="sld-strong font-bold">Scroll Wheel</span> Zoom In/Out</div>
+            <div class="sld-divider flex items-center gap-1.5 mt-1 border-t pt-1.5">
+              <button (click)="zoomSld(1.2)" class="sld-control px-1.5 py-0.5 rounded cursor-pointer font-bold">+</button>
+              <button (click)="zoomSld(0.8)" class="sld-control px-1.5 py-0.5 rounded cursor-pointer font-bold">-</button>
+              <button (click)="resetSldView()" class="sld-control px-1.5 py-0.5 rounded cursor-pointer text-[8px]">Reset</button>
               <button
                 (click)="toggleSldLabels()"
                 [attr.aria-pressed]="!showSldLabels()"
                 [title]="showSldLabels() ? 'Hide SLD labels' : 'Show SLD labels'"
-                class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer text-[8px]"
+                class="sld-control px-1.5 py-0.5 rounded cursor-pointer text-[8px]"
                 id="toggle-sld-labels-btn"
               >
                 {{ showSldLabels() ? 'Hide Labels' : 'Show Labels' }}
               </button>
-              <span class="ml-auto text-white font-bold">{{ (sldZoom() * 100).toFixed(0) }}%</span>
+              <span class="sld-strong ml-auto font-bold">{{ (sldZoom() * 100).toFixed(0) }}%</span>
             </div>
             @if (sldLineGeometryStats().routed > 0) {
               <div
                 id="line-geometry-status"
-                class="flex items-center justify-between gap-4 border-t border-gray-800 pt-1.5 text-[8px] tracking-[0.12em]"
+                class="sld-divider flex items-center justify-between gap-4 border-t pt-1.5 text-[8px] tracking-[0.12em]"
                 [attr.data-routed-lines]="sldLineGeometryStats().routed"
                 [attr.data-total-lines]="sldLineGeometryStats().total"
               >
-                <span class="text-gray-500">LINE GEO</span>
+                <span>LINE GEO</span>
                 <span class="font-bold text-[#7BC2CC]">
                   {{ sldLineGeometryStats().routed }} / {{ sldLineGeometryStats().total }}
                 </span>
@@ -302,15 +316,15 @@ interface AxisTransform {
             }
             @if (isThreePhaseDistributionGrid() && heatmapMode() === 'off') {
               <section
-                class="mt-0.5 border-t border-gray-800 pt-2 max-w-60"
+                class="sld-divider mt-0.5 border-t pt-2 max-w-60"
                 id="voltage-class-legend"
                 aria-label="Voltage class legend"
               >
-                <div class="mb-1.5 text-[8px] font-bold tracking-[0.16em] text-gray-300">VOLTAGE CLASS</div>
+                <div class="sld-strong mb-1.5 text-[8px] font-bold tracking-[0.16em]">VOLTAGE CLASS</div>
                 <div class="flex flex-wrap gap-x-3 gap-y-1.5">
                   @for (voltageClass of voltageClasses(); track voltageClass.kv) {
                     <div
-                      class="flex items-center gap-1.5 text-[8px] text-gray-300"
+                      class="flex items-center gap-1.5 text-[8px]"
                       [attr.data-voltage-class]="voltageClass.value"
                     >
                       <span
@@ -375,7 +389,7 @@ interface AxisTransform {
                   @if (selectedId() === line.id) {
                     <polyline
                       [attr.points]="route.pointString"
-                      stroke="#BFF8FF"
+                      stroke="var(--sld-selection)"
                       stroke-width="7"
                       opacity="0.55"
                       fill="none"
@@ -466,9 +480,9 @@ interface AxisTransform {
                     />
                   }
                   @if (selectedId() === tf.id) {
-                    <circle [attr.cx]="midX" [attr.cy]="midY" r="13" fill="none" stroke="#BFF8FF" stroke-width="1.25" opacity="0.85" data-selection-outline="true"/>
+                    <circle [attr.cx]="midX" [attr.cy]="midY" r="13" fill="none" stroke="var(--sld-selection)" stroke-width="1.25" opacity="0.85" data-selection-outline="true"/>
                   }
-                  <circle [attr.cx]="midX - 5" [attr.cy]="midY" r="8" fill="#0A0C0E" [attr.stroke]="transformerColor" [attr.stroke-width]="heatmapMode() === 'transformer' ? 3 : 1.5" data-transformer-glyph="true"/>
+                  <circle [attr.cx]="midX - 5" [attr.cy]="midY" r="8" fill="var(--sld-equipment-fill)" [attr.stroke]="transformerColor" [attr.stroke-width]="heatmapMode() === 'transformer' ? 3 : 1.5" data-transformer-glyph="true"/>
                   <circle [attr.cx]="midX + 5" [attr.cy]="midY" r="8" fill="none" [attr.stroke]="transformerColor" [attr.stroke-width]="heatmapMode() === 'transformer' ? 3 : 1.5" data-transformer-glyph="true"/>
                   
                   <text [attr.x]="midX - 18" [attr.y]="midY - 12" fill="#4f98a3" class="text-[8px] font-mono">
@@ -487,7 +501,7 @@ interface AxisTransform {
                   <!-- Connected line -->
                   <line [attr.x1]="bus.x" [attr.y1]="bus.y" [attr.x2]="bus.x" [attr.y2]="genY" stroke="#22dae3" stroke-width="1.5"/>
                   <!-- Circle wrapper -->
-                  <circle [attr.cx]="bus.x" [attr.cy]="genY" r="14" fill="#12161B" [attr.stroke]="selectedId() === gen.id ? '#4f98a3' : '#22dae3'" stroke-width="2"/>
+                  <circle [attr.cx]="bus.x" [attr.cy]="genY" r="14" fill="var(--sld-equipment-fill)" [attr.stroke]="selectedId() === gen.id ? '#4f98a3' : '#22dae3'" stroke-width="2"/>
                   <!-- Sine wave symbol inside generator -->
                   <path [attr.d]="'M ' + (bus.x - 7) + ' ' + genY + ' Q ' + (bus.x - 3.5) + ' ' + (genY - 6) + ' ' + bus.x + ' ' + genY + ' T ' + (bus.x + 7) + ' ' + genY" stroke="#22dae3" stroke-width="1.5" fill="none" />
                   <text [attr.x]="bus.x + 18" [attr.y]="genY + 4" fill="#22dae3" class="text-[9px] font-mono font-semibold">
@@ -566,7 +580,7 @@ interface AxisTransform {
                         [attr.cy]="coords.y"
                         r="9"
                         fill="none"
-                        stroke="#BFF8FF"
+                        stroke="var(--sld-selection)"
                         stroke-width="1.25"
                         opacity="0.9"
                         data-selection-outline="true"
@@ -577,7 +591,7 @@ interface AxisTransform {
                       [attr.cy]="coords.y"
                       [attr.r]="getSldBusSphereRadius(bus)"
                       [attr.fill]="busColor"
-                      stroke="#071014"
+                      stroke="var(--sld-equipment-edge)"
                       stroke-width="1.25"
                       data-bus-geometry="true"
                     />
@@ -599,7 +613,7 @@ interface AxisTransform {
                       height="12"
                       rx="2"
                       fill="none"
-                      stroke="#BFF8FF"
+                      stroke="var(--sld-selection)"
                       stroke-width="1.25"
                       opacity="0.9"
                       pointer-events="none"
@@ -630,7 +644,7 @@ interface AxisTransform {
                   <text 
                     [attr.x]="coords.x" 
                     [attr.y]="coords.y + 14"
-                    fill="#ffffff"
+                    fill="var(--sld-label)"
                     class="text-[9px] font-bold text-center font-mono uppercase tracking-wider"
                     text-anchor="middle"
                   >
@@ -696,7 +710,7 @@ interface AxisTransform {
           <!-- Toggle East Pane Button -->
           <button 
             (click)="toggleEast()"
-            class="absolute right-0 top-1/2 -translate-y-1/2 w-5 h-12 bg-[#0F1216]/95 backdrop-blur-md border border-[#4f98a3]/20 border-r-0 rounded-l-md flex items-center justify-center cursor-pointer hover:bg-gray-800 text-gray-400 hover:text-[#22dae3] z-20 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-all duration-200"
+            class="sld-floating-panel sld-pane-toggle absolute right-0 top-1/2 -translate-y-1/2 w-5 h-12 backdrop-blur-md border border-r-0 rounded-l-md flex items-center justify-center cursor-pointer z-20 transition-all duration-200"
             [title]="eastCollapsed() ? 'Expand Properties Panel' : 'Collapse Properties Panel'"
             id="toggle-east-btn"
           >
@@ -714,7 +728,7 @@ interface AxisTransform {
           <!-- Toggle South Pane Button -->
           <button 
             (click)="toggleSouth()"
-            class="absolute bottom-0 left-1/2 -translate-x-1/2 w-16 h-5 bg-[#0F1216]/95 backdrop-blur-md border border-[#4f98a3]/20 border-b-0 rounded-t-md flex items-center justify-center cursor-pointer hover:bg-gray-800 text-gray-400 hover:text-[#22dae3] z-20 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-all duration-200"
+            class="sld-floating-panel sld-pane-toggle absolute bottom-0 left-1/2 -translate-x-1/2 w-16 h-5 backdrop-blur-md border border-b-0 rounded-t-md flex items-center justify-center cursor-pointer z-20 transition-all duration-200"
             [title]="southCollapsed() ? 'Expand Results Panel' : 'Collapse Results Panel'"
             id="toggle-south-btn"
           >
@@ -732,29 +746,30 @@ interface AxisTransform {
 
         <!-- Right Side Panel Bento Tabs -->
         <aside 
-          class="transition-all duration-300 ease-in-out border-[#4f98a3]/15 bg-[#0F1216] flex flex-col shrink-0 overflow-hidden"
+          id="sld-east-pane"
+          class="editor-themed-pane transition-all duration-300 ease-in-out border-app-border bg-app-surface text-app-text flex flex-col shrink-0 overflow-hidden"
           [class.w-80]="!eastCollapsed()"
           [class.w-0]="eastCollapsed()"
           [class.border-l]="!eastCollapsed()"
         >
           
           <!-- Tab Headers -->
-          <nav class="h-11 flex border-b border-gray-800 shrink-0">
+          <nav class="h-11 flex border-b border-app-border shrink-0">
             <button 
               (click)="activeTab.set('sim')"
-              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'sim' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'sim' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-app-muted hover:text-app-text-bright')"
             >
               Simulate
             </button>
             <button 
               (click)="activeTab.set('props')"
-              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'props' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'props' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-app-muted hover:text-app-text-bright')"
             >
               Properties
             </button>
             <button 
               (click)="activeTab.set('settings')"
-              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'settings' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-gray-500 hover:text-white')"
+              [class]="'flex-1 text-[10px] uppercase font-bold tracking-widest border-b-2 transition-all cursor-pointer ' + (activeTab() === 'settings' ? 'border-[#4f98a3] text-[#4f98a3]' : 'border-transparent text-app-muted hover:text-app-text-bright')"
             >
               Settings
             </button>
@@ -767,8 +782,8 @@ interface AxisTransform {
             @if (activeTab() === 'sim') {
               <div class="space-y-6">
                 <div>
-                  <h3 class="text-xs font-bold text-white uppercase tracking-wider mb-2">Steady State Analysis</h3>
-                  <p class="text-[11px] text-gray-400">Launch numerical load flows or static contingency envelopes on the currently connected active grid canvas.</p>
+                  <h3 class="text-xs font-bold text-app-text-bright uppercase tracking-wider mb-2">Steady State Analysis</h3>
+                  <p class="text-[11px] text-app-muted">Launch numerical load flows or static contingency envelopes on the currently connected active grid canvas.</p>
                 </div>
 
                 <div class="space-y-3">
@@ -791,7 +806,7 @@ interface AxisTransform {
                   <button 
                     (click)="runSolver('threephase-powerflow')"
                     [disabled]="gridState.isSimulating()"
-                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    class="w-full py-2 bg-app-input-bg border border-app-border text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-app-surface-hover hover:border-[#4f98a3] transition-all cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     Three-Phase Unbalanced Flow
                   </button>
@@ -799,7 +814,7 @@ interface AxisTransform {
                   <button 
                     (click)="runSolver('opf')"
                     [disabled]="gridState.isSimulating()"
-                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                    class="w-full py-2 bg-app-input-bg border border-app-border text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-app-surface-hover hover:border-[#4f98a3] transition-all cursor-pointer"
                   >
                     Optimal Power Flow (OPF)
                   </button>
@@ -807,7 +822,7 @@ interface AxisTransform {
                   <button 
                     (click)="runSolver('short-circuit')"
                     [disabled]="gridState.isSimulating()"
-                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                    class="w-full py-2 bg-app-input-bg border border-app-border text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-app-surface-hover hover:border-[#4f98a3] transition-all cursor-pointer"
                   >
                     Short-Circuit Analysis
                   </button>
@@ -815,21 +830,21 @@ interface AxisTransform {
                   <button 
                     (click)="runSolver('contingency')"
                     [disabled]="gridState.isSimulating()"
-                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
+                    class="w-full py-2 bg-app-input-bg border border-app-border text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-app-surface-hover hover:border-[#4f98a3] transition-all cursor-pointer"
                   >
                     N-1 Contingency Analysis
                   </button>
 
-                  <div class="pt-4 border-t border-gray-800/80">
-                    <div class="text-[10px] uppercase text-gray-500 font-bold mb-3 tracking-wider">Parameters</div>
+                  <div class="pt-4 border-t border-app-border">
+                    <div class="text-[10px] uppercase text-app-muted font-bold mb-3 tracking-wider">Parameters</div>
                     <div class="space-y-3">
                       <div>
-                        <label for="tolerance" class="block text-[9px] text-gray-400 mb-1">TOLERANCE (P.U.)</label>
-                        <input id="tolerance" type="text" [(ngModel)]="tolerance" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                        <label for="tolerance" class="block text-[9px] text-app-muted mb-1">TOLERANCE (P.U.)</label>
+                        <input id="tolerance" type="text" [(ngModel)]="tolerance" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs font-mono text-[#4f98a3]">
                       </div>
                       <div>
-                        <label for="max-iterations" class="block text-[9px] text-gray-400 mb-1">MAX ITERATIONS</label>
-                        <input id="max-iterations" type="number" [(ngModel)]="maxIterations" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                        <label for="max-iterations" class="block text-[9px] text-app-muted mb-1">MAX ITERATIONS</label>
+                        <input id="max-iterations" type="number" [(ngModel)]="maxIterations" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs font-mono text-[#4f98a3]">
                       </div>
                     </div>
                   </div>
@@ -840,45 +855,45 @@ interface AxisTransform {
             <!-- Tab 2: Properties Editor -->
             @if (activeTab() === 'props') {
               <div>
-                <h3 class="text-xs font-bold text-white uppercase tracking-wider mb-4">Component Properties</h3>
+                <h3 class="text-xs font-bold text-app-text-bright uppercase tracking-wider mb-4">Component Properties</h3>
                 
                 @if (selectedElementData()) {
                   <div class="space-y-4">
-                    <div class="p-3 bg-gray-900/40 border border-gray-800 rounded-lg">
+                    <div class="p-3 bg-app-surface-hover/40 border border-app-border rounded-lg">
                       <div class="text-[10px] text-[#4f98a3] font-mono font-bold uppercase">{{ selectedType() }} Entity</div>
-                      <div class="text-base font-bold text-white uppercase mt-1">{{ selectedId() }}</div>
+                      <div class="text-base font-bold text-app-text-bright uppercase mt-1">{{ selectedId() }}</div>
                     </div>
 
                     <!-- Bus Specific Inputs -->
                     @if (selectedType() === 'bus' && selectedBus(); as bus) {
                       <div>
-                        <label for="bus-name" class="block text-[9px] text-gray-400 mb-1 uppercase">Bus Name</label>
-                        <input id="bus-name" type="text" [(ngModel)]="bus.name" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white">
+                        <label for="bus-name" class="block text-[9px] text-app-muted mb-1 uppercase">Bus Name</label>
+                        <input id="bus-name" type="text" [(ngModel)]="bus.name" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright">
                       </div>
                       <div>
-                        <label for="bus-type" class="block text-[9px] text-gray-400 mb-1 uppercase">Bus Type</label>
-                        <select id="bus-type" [(ngModel)]="bus.type" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white">
+                        <label for="bus-type" class="block text-[9px] text-app-muted mb-1 uppercase">Bus Type</label>
+                        <select id="bus-type" [(ngModel)]="bus.type" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright">
                           <option value="slack">Slack / Swing Node</option>
                           <option value="pq">PQ / Demand Node</option>
                           <option value="pv">PV / Generator Node</option>
                         </select>
                       </div>
                       <div>
-                        <label for="bus-kv" class="block text-[9px] text-gray-400 mb-1 uppercase">Base KV Rating</label>
-                        <input id="bus-kv" type="number" [(ngModel)]="bus.base_kv" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="bus-kv" class="block text-[9px] text-app-muted mb-1 uppercase">Base KV Rating</label>
+                        <input id="bus-kv" type="number" [(ngModel)]="bus.base_kv" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
 
                       <!-- Calculated Flow/SC Telemetry -->
-                      <div class="pt-2 border-t border-gray-800 space-y-2 mt-2">
+                      <div class="pt-2 border-t border-app-border space-y-2 mt-2">
                         <div class="text-[9px] font-mono text-[#4f98a3] uppercase font-bold tracking-wider">Solver Telemetry</div>
                         <div class="grid grid-cols-2 gap-2 text-xs">
-                          <div class="p-2 bg-gray-900/60 border border-gray-800 rounded">
-                            <div class="text-[8px] text-gray-500 uppercase">Voltage</div>
-                            <div class="font-mono text-white mt-0.5">{{ bus.v_mag !== undefined ? bus.v_mag.toFixed(3) : '1.000' }} <span class="text-[9px] text-gray-400">p.u.</span></div>
+                          <div class="p-2 bg-app-surface-hover/40 border border-app-border rounded">
+                            <div class="text-[8px] text-app-muted uppercase">Voltage</div>
+                            <div class="font-mono text-app-text-bright mt-0.5">{{ bus.v_mag !== undefined ? bus.v_mag.toFixed(3) : '1.000' }} <span class="text-[9px] text-app-muted">p.u.</span></div>
                           </div>
-                          <div class="p-2 bg-gray-900/60 border border-gray-800 rounded">
-                            <div class="text-[8px] text-gray-500 uppercase">Angle</div>
-                            <div class="font-mono text-white mt-0.5">{{ bus.v_ang !== undefined ? bus.v_ang.toFixed(1) : '0.0' }}°</div>
+                          <div class="p-2 bg-app-surface-hover/40 border border-app-border rounded">
+                            <div class="text-[8px] text-app-muted uppercase">Angle</div>
+                            <div class="font-mono text-app-text-bright mt-0.5">{{ bus.v_ang !== undefined ? bus.v_ang.toFixed(1) : '0.0' }}°</div>
                           </div>
                         </div>
 
@@ -889,25 +904,25 @@ interface AxisTransform {
                             </div>
                             <div class="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
                               <div>
-                                <div class="text-[7px] text-gray-500 uppercase">Phase A</div>
-                                <div class="text-white mt-0.5">{{ bus.vm_a?.toFixed(3) }} pu</div>
-                                <div class="text-[8px] text-gray-400">{{ bus.va_a?.toFixed(1) }}°</div>
+                                <div class="text-[7px] text-app-muted uppercase">Phase A</div>
+                                <div class="text-app-text-bright mt-0.5">{{ bus.vm_a?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-app-muted">{{ bus.va_a?.toFixed(1) }}°</div>
                               </div>
                               <div>
-                                <div class="text-[7px] text-gray-500 uppercase">Phase B</div>
-                                <div class="text-white mt-0.5">{{ bus.vm_b?.toFixed(3) }} pu</div>
-                                <div class="text-[8px] text-gray-400">{{ bus.va_b?.toFixed(1) }}°</div>
+                                <div class="text-[7px] text-app-muted uppercase">Phase B</div>
+                                <div class="text-app-text-bright mt-0.5">{{ bus.vm_b?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-app-muted">{{ bus.va_b?.toFixed(1) }}°</div>
                               </div>
                               <div>
-                                <div class="text-[7px] text-gray-500 uppercase">Phase C</div>
-                                <div class="text-white mt-0.5">{{ bus.vm_c?.toFixed(3) }} pu</div>
-                                <div class="text-[8px] text-gray-400">{{ bus.va_c?.toFixed(1) }}°</div>
+                                <div class="text-[7px] text-app-muted uppercase">Phase C</div>
+                                <div class="text-app-text-bright mt-0.5">{{ bus.vm_c?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-app-muted">{{ bus.va_c?.toFixed(1) }}°</div>
                               </div>
                             </div>
                             @if (bus.imbalance_percent !== undefined) {
-                              <div class="pt-1.5 border-t border-gray-800/80 flex justify-between items-center text-[9px] font-mono">
-                                <span class="text-gray-500 uppercase">Phase Imbalance</span>
-                                <span class="text-white font-bold">{{ bus.imbalance_percent.toFixed(2) }}%</span>
+                              <div class="pt-1.5 border-t border-app-border flex justify-between items-center text-[9px] font-mono">
+                                <span class="text-app-muted uppercase">Phase Imbalance</span>
+                                <span class="text-app-text-bright font-bold">{{ bus.imbalance_percent.toFixed(2) }}%</span>
                               </div>
                             }
                           </div>
@@ -921,12 +936,12 @@ interface AxisTransform {
                             </div>
                             <div class="grid grid-cols-2 gap-1.5 font-mono">
                               <div>
-                                <div class="text-[7px] text-gray-500 uppercase">Fault Current</div>
-                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_ka.toFixed(2) }} <span class="text-[9px] font-normal text-gray-400">kA</span></div>
+                                <div class="text-[7px] text-app-muted uppercase">Fault Current</div>
+                                <div class="text-xs font-bold text-app-text-bright mt-0.5">{{ bus.sc_ka.toFixed(2) }} <span class="text-[9px] font-normal text-app-muted">kA</span></div>
                               </div>
                               <div>
-                                <div class="text-[7px] text-gray-500 uppercase">Fault Power</div>
-                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_mva.toFixed(1) }} <span class="text-[9px] font-normal text-gray-400">MVA</span></div>
+                                <div class="text-[7px] text-app-muted uppercase">Fault Power</div>
+                                <div class="text-xs font-bold text-app-text-bright mt-0.5">{{ bus.sc_mva.toFixed(1) }} <span class="text-[9px] font-normal text-app-muted">MVA</span></div>
                               </div>
                             </div>
                           </div>
@@ -937,52 +952,52 @@ interface AxisTransform {
                     <!-- Generator inputs -->
                     @if (selectedType() === 'generator' && selectedGenerator(); as gen) {
                       <div>
-                        <label for="gen-p" class="block text-[9px] text-gray-400 mb-1 uppercase">Active Power Setpoint (MW)</label>
-                        <input id="gen-p" type="number" [(ngModel)]="gen.p_mw" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="gen-p" class="block text-[9px] text-app-muted mb-1 uppercase">Active Power Setpoint (MW)</label>
+                        <input id="gen-p" type="number" [(ngModel)]="gen.p_mw" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                       <div>
-                        <label for="gen-q" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactive Output limit (MVAR)</label>
-                        <input id="gen-q" type="number" [(ngModel)]="gen.q_mvar" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="gen-q" class="block text-[9px] text-app-muted mb-1 uppercase">Reactive Output limit (MVAR)</label>
+                        <input id="gen-q" type="number" [(ngModel)]="gen.q_mvar" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                     }
 
                     <!-- Load inputs -->
                     @if (selectedType() === 'load' && selectedLoad(); as load) {
                       <div>
-                        <label for="load-p" class="block text-[9px] text-gray-400 mb-1 uppercase">Real Load Consumption (MW)</label>
-                        <input id="load-p" type="number" [(ngModel)]="load.p_mw" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="load-p" class="block text-[9px] text-app-muted mb-1 uppercase">Real Load Consumption (MW)</label>
+                        <input id="load-p" type="number" [(ngModel)]="load.p_mw" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                       <div>
-                        <label for="load-q" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactive Load Consumption (MVAR)</label>
-                        <input id="load-q" type="number" [(ngModel)]="load.q_mvar" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="load-q" class="block text-[9px] text-app-muted mb-1 uppercase">Reactive Load Consumption (MVAR)</label>
+                        <input id="load-q" type="number" [(ngModel)]="load.q_mvar" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                     }
 
                     <!-- Line inputs -->
                     @if (selectedType() === 'line' && selectedLine(); as line) {
                       <div>
-                        <label for="line-r" class="block text-[9px] text-gray-400 mb-1 uppercase">Resistance R (P.U.)</label>
-                        <input id="line-r" type="number" step="0.001" [(ngModel)]="line.r_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="line-r" class="block text-[9px] text-app-muted mb-1 uppercase">Resistance R (P.U.)</label>
+                        <input id="line-r" type="number" step="0.001" [(ngModel)]="line.r_pu" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                       <div>
-                        <label for="line-x" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactance X (P.U.)</label>
-                        <input id="line-x" type="number" step="0.001" [(ngModel)]="line.x_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="line-x" class="block text-[9px] text-app-muted mb-1 uppercase">Reactance X (P.U.)</label>
+                        <input id="line-x" type="number" step="0.001" [(ngModel)]="line.x_pu" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                       <div>
-                        <label for="line-len" class="block text-[9px] text-gray-400 mb-1 uppercase">Line Length (KM)</label>
-                        <input id="line-len" type="number" [(ngModel)]="line.length_km" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="line-len" class="block text-[9px] text-app-muted mb-1 uppercase">Line Length (KM)</label>
+                        <input id="line-len" type="number" [(ngModel)]="line.length_km" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                     }
 
                     <!-- Transformer inputs -->
                     @if (selectedType() === 'transformer' && selectedTransformer(); as tf) {
                       <div>
-                        <label for="tf-x" class="block text-[9px] text-gray-400 mb-1 uppercase">Reactance X_TF (P.U.)</label>
-                        <input id="tf-x" type="number" step="0.001" [(ngModel)]="tf.x_pu" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="tf-x" class="block text-[9px] text-app-muted mb-1 uppercase">Reactance X_TF (P.U.)</label>
+                        <input id="tf-x" type="number" step="0.001" [(ngModel)]="tf.x_pu" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                       <div>
-                        <label for="tf-tap" class="block text-[9px] text-gray-400 mb-1 uppercase">Tap Ratio</label>
-                        <input id="tf-tap" type="number" step="0.01" [(ngModel)]="tf.tap" (change)="onPropChange()" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs text-white font-mono">
+                        <label for="tf-tap" class="block text-[9px] text-app-muted mb-1 uppercase">Tap Ratio</label>
+                        <input id="tf-tap" type="number" step="0.01" [(ngModel)]="tf.tap" (change)="onPropChange()" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs text-app-text-bright font-mono">
                       </div>
                     }
 
@@ -997,12 +1012,12 @@ interface AxisTransform {
                     </button>
                   </div>
                 } @else {
-                  <div class="text-center py-8 bg-gray-900/20 border border-gray-800/40 rounded-xl">
-                    <svg class="w-10 h-10 text-gray-600 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div class="text-center py-8 bg-app-surface-hover/30 border border-app-border rounded-xl">
+                    <svg class="w-10 h-10 text-app-muted mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
-                    <p class="text-xs text-gray-400 font-semibold uppercase tracking-wider">No Element Selected</p>
-                    <p class="text-[10px] text-gray-500 mt-1">Select the pointer tool and click any component on the grid to manage parameters.</p>
+                    <p class="text-xs text-app-muted font-semibold uppercase tracking-wider">No Element Selected</p>
+                    <p class="text-[10px] text-app-muted mt-1">Select the pointer tool and click any component on the grid to manage parameters.</p>
                   </div>
                 }
               </div>
@@ -1011,26 +1026,26 @@ interface AxisTransform {
             <!-- Tab 3: Settings -->
             @if (activeTab() === 'settings') {
               <div class="space-y-4">
-                <h3 class="text-xs font-bold text-white uppercase tracking-wider">Grid Settings</h3>
+                <h3 class="text-xs font-bold text-app-text-bright uppercase tracking-wider">Grid Settings</h3>
                 
                 <div>
-                  <label for="api-endpoint" class="block text-[9px] text-gray-400 mb-1 uppercase">Simulation Solver Endpoint</label>
-                  <input id="api-endpoint" type="text" [(ngModel)]="apiEndpoint" class="w-full bg-[#0A0C0E] border border-gray-700 rounded p-2 text-xs font-mono text-[#4f98a3]">
+                  <label for="api-endpoint" class="block text-[9px] text-app-muted mb-1 uppercase">Simulation Solver Endpoint</label>
+                  <input id="api-endpoint" type="text" [(ngModel)]="apiEndpoint" class="w-full bg-app-input-bg border border-app-border rounded p-2 text-xs font-mono text-[#4f98a3]">
                 </div>
 
-                <div class="p-4 bg-gray-900/40 border border-gray-800 rounded-xl space-y-3">
-                  <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Cloud Synchronizations</div>
+                <div class="p-4 bg-app-surface-hover/40 border border-app-border rounded-xl space-y-3">
+                  <div class="text-[10px] text-app-muted font-bold uppercase tracking-wider">Cloud Synchronizations</div>
                   
                   <div class="flex items-center justify-between">
-                    <span class="text-xs text-white">Google Drive Backup</span>
+                    <span class="text-xs text-app-text-bright">Google Drive Backup</span>
                     <button 
                       (click)="toggleGoogleDrive()"
-                      [class]="'px-2.5 py-1 text-[9px] uppercase font-bold rounded transition-all cursor-pointer ' + (googleDriveConnected() ? 'bg-green-500/10 border border-green-500/30 text-green-400' : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-white')"
+                      [class]="'px-2.5 py-1 text-[9px] uppercase font-bold rounded transition-all cursor-pointer ' + (googleDriveConnected() ? 'bg-green-500/10 border border-green-500/30 text-green-400' : 'bg-app-input-bg border border-app-border text-app-muted hover:text-app-text-bright')"
                     >
                       {{ googleDriveConnected() ? 'Linked' : 'Link Storage' }}
                     </button>
                   </div>
-                  <p class="text-[9px] text-gray-400">Enables dynamic backup and real-time syncing of grid models across developer terminals.</p>
+                  <p class="text-[9px] text-app-muted">Enables dynamic backup and real-time syncing of grid models across developer terminals.</p>
                 </div>
               </div>
             }
@@ -1041,18 +1056,19 @@ interface AxisTransform {
 
       <!-- Bottom Results and Live log footer -->
       <footer 
-        class="transition-all duration-300 ease-in-out bg-[#0F1216] border-[#4f98a3]/20 flex shrink-0 select-text overflow-hidden"
+        id="sld-south-pane"
+        class="editor-themed-pane transition-all duration-300 ease-in-out bg-app-surface border-app-border text-app-text flex shrink-0 select-text overflow-hidden"
         [class.h-56]="!southCollapsed()"
         [class.h-0]="southCollapsed()"
         [class.border-t]="!southCollapsed()"
       >
         
         <!-- Live solver terminal logs -->
-        <div class="w-72 border-r border-gray-800/80 p-4 flex flex-col overflow-hidden shrink-0">
-          <div class="text-[10px] uppercase text-gray-500 font-bold mb-2 tracking-wider">Solver Logs</div>
-          <div #logContainer class="flex-1 overflow-y-auto font-mono text-[9px] space-y-1 pr-1 text-gray-400 select-text scrollbar-thin">
+        <div class="w-72 border-r border-app-border p-4 flex flex-col overflow-hidden shrink-0">
+          <div class="text-[10px] uppercase text-app-muted font-bold mb-2 tracking-wider">Solver Logs</div>
+          <div #logContainer class="flex-1 overflow-y-auto font-mono text-[9px] space-y-1 pr-1 text-app-muted select-text scrollbar-thin">
             @if (gridState.simulationLogs().length === 0) {
-              <p class="text-gray-600">[IDLE] Terminal waiting for simulator launch...</p>
+              <p class="text-app-muted">[IDLE] Terminal waiting for simulator launch...</p>
             } @else {
               @for (log of gridState.simulationLogs(); track $index) {
                 <p [ngClass]="getLogClass(log)">
@@ -1069,7 +1085,7 @@ interface AxisTransform {
           <!-- Tabular Results values -->
           <div class="flex-1 overflow-y-auto">
             <div class="flex items-center justify-between mb-2">
-              <div class="text-[10px] uppercase text-gray-500 font-bold tracking-wider">Grid State Overview</div>
+              <div class="text-[10px] uppercase text-app-muted font-bold tracking-wider">Grid State Overview</div>
               @if (gridState.simulationResults()) {
                 <div class="flex gap-4 text-[9px] font-mono text-[#4f98a3] font-bold">
                   <span>LOSSES: {{ gridState.simulationResults()?.losses_mw?.toFixed(2) }} MW</span>
@@ -1080,7 +1096,7 @@ interface AxisTransform {
 
             <table class="w-full text-left">
               <thead>
-                <tr class="text-[9px] text-gray-500 border-b border-gray-800">
+                <tr class="text-[9px] text-app-muted border-b border-app-border">
                   <th class="pb-1.5 font-medium uppercase">NODE</th>
                   <th class="pb-1.5 font-medium uppercase">VOLTS (KV)</th>
                   <th class="pb-1.5 font-medium uppercase text-center">V-PU</th>
@@ -1090,13 +1106,13 @@ interface AxisTransform {
               </thead>
               <tbody class="text-[10px] font-mono">
                 @for (b of activeData().buses; track b.id) {
-                  <tr class="border-b border-gray-800/50 hover:bg-gray-900/30">
-                    <td class="py-1.5 font-bold text-white">{{ b.id }}</td>
+                  <tr class="border-b border-app-border hover:bg-app-surface-hover/40">
+                    <td class="py-1.5 font-bold text-app-text-bright">{{ b.id }}</td>
                     <td class="py-1.5">{{ b.v_mag ? (b.v_mag * b.base_kv).toFixed(2) : b.base_kv.toFixed(2) }}</td>
                     <td [class]="'py-1.5 text-center ' + getVoltColor(b.v_mag)">
                       {{ b.v_mag ? b.v_mag.toFixed(3) : '1.000' }}
                     </td>
-                    <td class="py-1.5 text-center text-gray-400">
+                    <td class="py-1.5 text-center text-app-muted">
                       {{ b.v_ang ? b.v_ang.toFixed(2) : '0.00' }}°
                     </td>
                     <td class="py-1.5 text-center">
@@ -1111,14 +1127,14 @@ interface AxisTransform {
           </div>
 
           <!-- Dynamic Voltage Profile SVG chart -->
-          <div class="w-64 border-l border-gray-800/80 pl-6 flex flex-col justify-between shrink-0 h-full overflow-hidden">
-            <div class="text-[10px] uppercase text-gray-500 font-bold tracking-wider mb-2">Voltage Profile (P.U.)</div>
+          <div class="w-64 border-l border-app-border pl-6 flex flex-col justify-between shrink-0 h-full overflow-hidden">
+            <div class="text-[10px] uppercase text-app-muted font-bold tracking-wider mb-2">Voltage Profile (P.U.)</div>
             
-            <div class="flex-1 bg-gray-950/40 border border-gray-800/40 rounded-lg p-2.5 relative flex items-end justify-between h-28 overflow-hidden">
+            <div class="flex-1 bg-app-input-bg border border-app-border rounded-lg p-2.5 relative flex items-end justify-between h-28 overflow-hidden">
               <!-- Background reference limits grids -->
               <div class="absolute inset-x-0 top-1/6 border-t border-red-500/10 pointer-events-none" title="High limit (1.05 p.u.)"></div>
               <div class="absolute inset-x-0 bottom-1/6 border-t border-yellow-500/10 pointer-events-none" title="Low limit (0.95 p.u.)"></div>
-              <div class="absolute inset-y-0 left-0 text-[8px] text-gray-600 font-mono flex flex-col justify-between pl-1 h-full select-none">
+              <div class="absolute inset-y-0 left-0 text-[8px] text-app-muted font-mono flex flex-col justify-between pl-1 h-full select-none">
                 <span>1.05</span>
                 <span>1.00</span>
                 <span>0.95</span>
@@ -1127,7 +1143,7 @@ interface AxisTransform {
               <!-- Real render bars for each bus -->
               @for (b of activeData().buses; track b.id) {
                 <div class="flex-1 flex flex-col items-center gap-1 group z-10">
-                  <span class="text-[8px] font-mono font-bold text-gray-500 group-hover:text-white transition-all">
+                  <span class="text-[8px] font-mono font-bold text-app-muted group-hover:text-app-text-bright transition-all">
                     {{ b.v_mag ? b.v_mag.toFixed(2) : '1.00' }}
                   </span>
                   
@@ -1152,6 +1168,80 @@ interface AxisTransform {
     </div>
   `,
   styles: [`
+    .sld-workspace {
+      --sld-canvas-bg: #0a0c0e;
+      --sld-grid-dot: #1a2026;
+      --sld-panel-bg: rgb(18 22 27 / 0.95);
+      --sld-panel-border: rgb(79 152 163 / 0.22);
+      --sld-panel-muted: #9ca3af;
+      --sld-panel-strong: #f3f4f6;
+      --sld-control-bg: #1f2937;
+      --sld-control-hover: #4f98a3;
+      --sld-label: #ffffff;
+      --sld-equipment-fill: #12161b;
+      --sld-equipment-edge: #071014;
+      --sld-selection: #bff8ff;
+      --sld-panel-shadow: 0 16px 30px rgb(0 0 0 / 0.34);
+      background-color: var(--sld-canvas-bg);
+      background-image: radial-gradient(var(--sld-grid-dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      transition: background-color 300ms ease, color 300ms ease;
+    }
+
+    .sld-workspace[data-sld-theme='light'] {
+      --sld-canvas-bg: #f8fafc;
+      --sld-grid-dot: #cbd5e1;
+      --sld-panel-bg: rgb(255 255 255 / 0.96);
+      --sld-panel-border: rgb(15 118 134 / 0.28);
+      --sld-panel-muted: #475569;
+      --sld-panel-strong: #0f172a;
+      --sld-control-bg: #e2e8f0;
+      --sld-control-hover: #7bc2cc;
+      --sld-label: #0f172a;
+      --sld-equipment-fill: #ffffff;
+      --sld-equipment-edge: #334155;
+      --sld-selection: #0e7490;
+      --sld-panel-shadow: 0 16px 30px rgb(15 23 42 / 0.14);
+    }
+
+    .sld-floating-panel {
+      background-color: var(--sld-panel-bg);
+      border-color: var(--sld-panel-border);
+      color: var(--sld-panel-muted);
+      box-shadow: var(--sld-panel-shadow);
+      transition: background-color 300ms ease, border-color 300ms ease, color 300ms ease;
+    }
+
+    .sld-strong {
+      color: var(--sld-panel-strong);
+    }
+
+    .sld-divider {
+      border-color: var(--sld-panel-border);
+    }
+
+    .sld-control,
+    .sld-mode-button {
+      background-color: var(--sld-control-bg);
+      color: var(--sld-panel-muted);
+      transition: background-color 160ms ease, color 160ms ease;
+    }
+
+    .sld-mode-button {
+      background-color: transparent;
+    }
+
+    .sld-control:hover,
+    .sld-mode-button:hover {
+      background-color: var(--sld-control-hover);
+      color: #071014;
+    }
+
+    .sld-pane-toggle:hover {
+      background-color: var(--sld-control-bg);
+      color: #0e7490;
+    }
+
     .sld-labels-hidden text {
       display: none;
     }
@@ -1508,12 +1598,12 @@ export class EditorComponent {
   heatmapButtonClass(mode: HeatmapMode): string {
     const base = 'rounded px-2 py-1 text-[8px] font-bold uppercase tracking-wider font-mono transition-colors ';
     if (!this.isHeatmapModeAvailable(mode)) {
-      return `${base}cursor-not-allowed text-gray-700 opacity-55`;
+      return `${base}sld-mode-button cursor-not-allowed opacity-55`;
     }
     if (this.heatmapMode() === mode) {
       return `${base}cursor-pointer bg-[#7BC2CC] text-[#071014] shadow-[0_0_8px_rgba(123,194,204,0.35)]`;
     }
-    return `${base}cursor-pointer text-gray-400 hover:bg-gray-800 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7BC2CC]`;
+    return `${base}sld-mode-button cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7BC2CC]`;
   }
 
   getBusHeatmapValue(bus: Bus): number | null {
@@ -1675,7 +1765,7 @@ export class EditorComponent {
     if (this.activeTool() === tool) {
       return base + "text-[#0A0C0E] bg-[#4f98a3] shadow-[0_0_12px_rgba(79,152,163,0.4)]";
     }
-    return base + "text-gray-500 hover:text-white hover:bg-gray-800";
+    return base + "text-app-muted hover:text-app-text-bright hover:bg-app-surface-hover";
   }
 
   getBusCoords(busId: string): { x: number; y: number } | null {
@@ -1903,7 +1993,7 @@ export class EditorComponent {
         this.projectService.updateProjectData({
           ...parent.data,
           buses: updatedBuses
-        }, true);
+        });
       }
     }
   }
@@ -2155,9 +2245,8 @@ export class EditorComponent {
     this.activeTab.set('sim');
   }
 
-  saveProject() {
-    this.projectService.saveActiveProject();
-    alert('Project model archived to central secure cloud backup.');
+  async saveProject() {
+    await this.projectService.saveActiveProject();
   }
 
   runSolver(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency' | 'threephase-powerflow') {

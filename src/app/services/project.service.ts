@@ -1,5 +1,6 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { GridStateService } from './grid-state.service';
 import type { Project, ProjectData, SimulationResult } from '../models/grid.models';
 
@@ -40,6 +41,16 @@ export class ProjectService {
   readonly simLogs = this.gridState.simulationLogs;
   readonly projectsList = signal<Project[]>([]);
   readonly isLoadingProjects = signal(false);
+  readonly isSavingProject = signal(false);
+  readonly saveError = signal<string | null>(null);
+  readonly lastSavedAt = signal<string | null>(null);
+  private readonly savedProjectSnapshot = signal<{ id: string; data: string } | null>(null);
+  readonly hasUnsavedChanges = computed(() => {
+    const active = this.activeProject();
+    const saved = this.savedProjectSnapshot();
+    return !!active && (!saved || saved.id !== active.id || saved.data !== this.serializeProjectData(active.data));
+  });
+  private pendingSave: Promise<Project | null> | null = null;
 
   constructor() {
     this.loadInitialProjects();
@@ -52,7 +63,7 @@ export class ProjectService {
         if (res.success && res.data) {
           this.projectsList.set(res.data);
           if (res.data.length > 0 && !this.activeProject()) {
-            this.gridState.setActiveProject(res.data[0]);
+            this.activateSavedProject(res.data[0]);
           }
         }
         this.isLoadingProjects.set(false);
@@ -66,7 +77,7 @@ export class ProjectService {
   selectProject(projectId: string) {
     const project = this.projectsList().find(p => p.id === projectId);
     if (project) {
-      this.gridState.setActiveProject(project);
+      this.activateSavedProject(project);
     }
   }
 
@@ -103,23 +114,28 @@ export class ProjectService {
       next: (res) => {
         if (res.success && res.data) {
           this.projectsList.update(list => [res.data as Project, ...list]);
-          this.gridState.setActiveProject(res.data);
+          this.activateSavedProject(res.data);
         }
       }
     });
   }
 
-  saveActiveProject() {
-    const active = this.activeProject();
-    if (!active) return;
+  saveActiveProject(): Promise<Project | null> {
+    if (this.pendingSave) return this.pendingSave;
 
-    this.http.post<GenericResponse<Project>>('/api/v1/projects', active).subscribe({
-      next: (res) => {
-        if (res.success && res.data) {
-          this.projectsList.update(list => list.map(p => p.id === active.id ? res.data as Project : p));
-        }
-      }
-    });
+    const active = this.activeProject();
+    if (!active || !this.hasUnsavedChanges()) return Promise.resolve(active);
+
+    const payload: Project = {
+      ...active,
+      data: this.createPersistedProjectData(active.data),
+    };
+    const payloadData = this.serializeProjectData(payload.data);
+
+    this.isSavingProject.set(true);
+    this.saveError.set(null);
+    this.pendingSave = this.persistProject(payload, payloadData);
+    return this.pendingSave;
   }
 
   deleteProject(projectId: string) {
@@ -129,20 +145,109 @@ export class ProjectService {
           this.projectsList.update(list => list.filter(p => p.id !== projectId));
           if (this.activeProject()?.id === projectId) {
             const remaining = this.projectsList();
-            this.gridState.setActiveProject(remaining.length > 0 ? remaining[0] : null);
+            if (remaining.length > 0) {
+              this.activateSavedProject(remaining[0]);
+            } else {
+              this.gridState.setActiveProject(null);
+              this.savedProjectSnapshot.set(null);
+            }
           }
         }
       }
     });
   }
 
-  updateProjectData(data: ProjectData, save = true) {
+  updateProjectData(data: ProjectData, save = false) {
     const active = this.activeProject();
     if (!active) return;
     this.gridState.replaceTopology(data);
     if (save) {
-      this.saveActiveProject();
+      void this.saveActiveProject();
     }
+  }
+
+  private async persistProject(payload: Project, payloadData: string): Promise<Project | null> {
+    try {
+      const res = await firstValueFrom(
+        this.http.post<GenericResponse<Project>>('/api/v1/projects', payload),
+      );
+      if (!res.success || !res.data) {
+        throw new Error(res.error || 'The project could not be saved.');
+      }
+
+      const savedProject = res.data;
+      this.projectsList.update(list =>
+        list.map(project => project.id === payload.id ? savedProject : project),
+      );
+      this.savedProjectSnapshot.set({
+        id: savedProject.id,
+        data: this.serializeProjectData(savedProject.data),
+      });
+      this.lastSavedAt.set(savedProject.updatedAt || new Date().toISOString());
+
+      const current = this.activeProject();
+      if (current?.id === payload.id && this.serializeProjectData(current.data) === payloadData) {
+        this.gridState.setActiveProject(savedProject);
+      }
+      return savedProject;
+    } catch (error) {
+      this.saveError.set(this.formatSaveError(error));
+      return null;
+    } finally {
+      this.isSavingProject.set(false);
+      this.pendingSave = null;
+    }
+  }
+
+  private activateSavedProject(project: Project): void {
+    this.gridState.setActiveProject(project);
+    this.savedProjectSnapshot.set({
+      id: project.id,
+      data: this.serializeProjectData(project.data),
+    });
+    this.lastSavedAt.set(project.updatedAt || null);
+    this.saveError.set(null);
+  }
+
+  private serializeProjectData(data: ProjectData): string {
+    return JSON.stringify(this.createPersistedProjectData(data));
+  }
+
+  private createPersistedProjectData(data: ProjectData): ProjectData {
+    const networkState = this.cloneProjectData(data);
+    for (const bus of networkState.buses) {
+      delete bus.v_mag;
+      delete bus.v_ang;
+      delete bus.sc_ka;
+      delete bus.sc_mva;
+      delete bus.vm_a;
+      delete bus.vm_b;
+      delete bus.vm_c;
+      delete bus.va_a;
+      delete bus.va_b;
+      delete bus.va_c;
+      delete bus.imbalance_percent;
+    }
+    for (const line of networkState.lines) {
+      delete line.solved_p_flow;
+      delete line.solved_q_flow;
+      delete line.solved_loading_percent;
+    }
+    for (const transformer of networkState.transformers) {
+      delete transformer.solved_p_flow;
+      delete transformer.solved_q_flow;
+      delete transformer.solved_loading_percent;
+    }
+    return networkState;
+  }
+
+  private cloneProjectData(data: ProjectData): ProjectData {
+    return JSON.parse(JSON.stringify(data)) as ProjectData;
+  }
+
+  private formatSaveError(error: unknown): string {
+    if (error instanceof Error && error.message) return error.message;
+    return 'Unable to save the network state.';
   }
 
   // Triggering simulations asynchronously
