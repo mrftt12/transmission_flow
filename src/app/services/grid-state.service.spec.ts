@@ -88,8 +88,8 @@ function createResults(): SimulationResult {
         imbalance_percent: 1.5,
       },
     ],
-    lineResults: [{ id: 'LINE_1', p_flow: 42, q_flow: 7 }],
-    transformerResults: [{ id: 'TX_1', p_flow: 41, q_flow: 6 }],
+    lineResults: [{ id: 'LINE_1', p_flow: 42, q_flow: 7, loading_percent: 83.5 }],
+    transformerResults: [{ id: 'TX_1', p_flow: 41, q_flow: 6, loading_percent: 67.25 }],
   };
 }
 
@@ -145,12 +145,51 @@ describe('GridStateService', () => {
       vm_a: 0.99,
       imbalance_percent: 1.5,
     });
-    expect(state.lines()[0]).toMatchObject({ solved_p_flow: 42, solved_q_flow: 7 });
+    expect(state.lines()[0]).toMatchObject({
+      solved_p_flow: 42,
+      solved_q_flow: 7,
+      solved_loading_percent: 83.5,
+    });
     expect(state.transformers()[0]).toMatchObject({
       solved_p_flow: 41,
       solved_q_flow: 6,
+      solved_loading_percent: 67.25,
     });
     expect(state.simulationLogs()).toContain('Simulation complete');
+  });
+
+  it('omits non-finite loading telemetry instead of converting it to zero', () => {
+    state.setActiveProject(createProject());
+    const results = createResults();
+    results.lineResults = [{ id: 'LINE_1', p_flow: 42, q_flow: 7, loading_percent: Number.NaN }];
+
+    state.applySimulationResults(results);
+
+    expect(state.lines()[0].solved_loading_percent).toBeUndefined();
+  });
+
+  it('clears stale equipment telemetry when a later result omits that branch', () => {
+    state.setActiveProject(createProject());
+    state.applySimulationResults(createResults());
+
+    state.applySimulationResults({
+      losses_mw: 0.5,
+      residual: 0.00001,
+      busResults: [{ id: 'BUS_1', v_mag: 1, v_ang: 0 }],
+      lineResults: [],
+      transformerResults: [],
+    });
+
+    expect(state.lines()[0]).toMatchObject({
+      solved_p_flow: undefined,
+      solved_q_flow: undefined,
+      solved_loading_percent: undefined,
+    });
+    expect(state.transformers()[0]).toMatchObject({
+      solved_p_flow: undefined,
+      solved_q_flow: undefined,
+      solved_loading_percent: undefined,
+    });
   });
 
   it('clears stale simulation state when the active project changes', () => {

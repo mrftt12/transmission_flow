@@ -1,10 +1,11 @@
-import { Component, ElementRef, OnInit, OnDestroy, ViewChild, ChangeDetectionStrategy, signal, inject, effect, computed } from '@angular/core';
+import { Component, ElementRef, OnInit, OnDestroy, ViewChild, ChangeDetectionStrategy, signal, inject, effect, computed, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GridStateService } from '../../services/grid-state.service';
 import type { Project } from '../../models/grid.models';
+import { finiteMetric, heatmapColor, type HeatmapMode, worstVoltageMetric } from './heatmap.utils';
 
 interface InfrastructureAsset {
   id: string;
@@ -12,6 +13,7 @@ interface InfrastructureAsset {
   class: string;
   subtype: string;
   coordinates: { lat: number; lng: number }[];
+  heatmapValue?: number;
 }
 
 interface ConductorPulse {
@@ -310,6 +312,27 @@ const ANCHOR_LNG = -117.863;
                   <span class="text-gray-400">Reactive Flow:</span>
                   <span class="text-white font-bold">{{ tel.q_flow?.toFixed(2) }} MVAr</span>
                 </div>
+                @if (tel.loading_percent !== undefined) {
+                  <div class="flex justify-between border-t border-gray-800/60 pt-1.5">
+                    <span class="text-gray-400">Thermal Loading:</span>
+                    <span class="font-bold" [style.color]="loadingTelemetryColor(tel.loading_percent)">{{ tel.loading_percent.toFixed(1) }}%</span>
+                  </div>
+                }
+              } @else if (tel.type === 'transformer') {
+                <div class="flex justify-between">
+                  <span class="text-gray-400">Active Flow:</span>
+                  <span class="text-white font-bold">{{ tel.p_flow?.toFixed(2) }} MW</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-gray-400">Reactive Flow:</span>
+                  <span class="text-white font-bold">{{ tel.q_flow?.toFixed(2) }} MVAr</span>
+                </div>
+                @if (tel.loading_percent !== undefined) {
+                  <div class="flex justify-between border-t border-gray-800/60 pt-1.5">
+                    <span class="text-gray-400">Loading:</span>
+                    <span class="font-bold" [style.color]="loadingTelemetryColor(tel.loading_percent)">{{ tel.loading_percent.toFixed(1) }}%</span>
+                  </div>
+                }
               }
             </div>
           }
@@ -323,6 +346,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   @ViewChild('canvasHolder', { static: true }) canvasHolder!: ElementRef<HTMLDivElement>;
 
   gridState = inject(GridStateService);
+  heatmapMode = input<HeatmapMode>('off');
 
   normalizedProject = computed<Project | null>(() => {
     const project = this.gridState.activeProject();
@@ -406,6 +430,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   constructor() {
     effect(() => {
       const activeProj = this.normalizedProject();
+      this.heatmapMode();
       if (activeProj && this.scene && this.rootGroup) {
         this.rebuildModel();
       }
@@ -456,17 +481,32 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           };
         }
       }
-    } else if (id.startsWith('LINE_')) {
-      const line = (project.data.lines || []).find(l => l.id === id);
-      if (line && line.solved_p_flow !== undefined) {
-        return {
-          type: 'line',
-          p_flow: line.solved_p_flow,
-          q_flow: line.solved_q_flow ?? 0.0
-        };
-      }
+    }
+
+    const line = (project.data.lines || []).find(candidate => candidate.id === id);
+    if (line && (line.solved_p_flow !== undefined || line.solved_loading_percent !== undefined)) {
+      return {
+        type: 'line',
+        p_flow: line.solved_p_flow,
+        q_flow: line.solved_q_flow,
+        loading_percent: line.solved_loading_percent,
+      };
+    }
+
+    const transformer = (project.data.transformers || []).find(candidate => candidate.id === id);
+    if (transformer && (transformer.solved_p_flow !== undefined || transformer.solved_loading_percent !== undefined)) {
+      return {
+        type: 'transformer',
+        p_flow: transformer.solved_p_flow,
+        q_flow: transformer.solved_q_flow,
+        loading_percent: transformer.solved_loading_percent,
+      };
     }
     return null;
+  }
+
+  loadingTelemetryColor(value: number): string {
+    return heatmapColor('line', value);
   }
 
   // Legend visibility state
@@ -1054,7 +1094,35 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
   private getAssets(): InfrastructureAsset[] {
     const project = this.normalizedProject();
-    if (!project || project.id === 'WEST_COAST_GRID') return ORANGE_ASSETS;
+    if (!project) return ORANGE_ASSETS;
+
+    if (project.id === 'WEST_COAST_GRID') {
+      let busIndex = 0;
+      let lineIndex = 0;
+      let transformerIndex = 0;
+      return ORANGE_ASSETS.map(asset => {
+        if (asset.class === 'substation' && project.data.buses.length > 0) {
+          const bus = project.data.buses[busIndex % project.data.buses.length];
+          busIndex += 1;
+          return { ...asset, heatmapValue: worstVoltageMetric(bus) ?? undefined };
+        }
+        if ((asset.class === 'power_line' || asset.class === 'cable') && project.data.lines.length > 0) {
+          const line = project.data.lines[lineIndex % project.data.lines.length];
+          lineIndex += 1;
+          return { ...asset, id: line.id, heatmapValue: finiteMetric(line.solved_loading_percent) ?? undefined };
+        }
+        if (asset.class === 'transformer' && project.data.transformers.length > 0) {
+          const transformer = project.data.transformers[transformerIndex % project.data.transformers.length];
+          transformerIndex += 1;
+          return {
+            ...asset,
+            id: transformer.id,
+            heatmapValue: finiteMetric(transformer.solved_loading_percent) ?? undefined,
+          };
+        }
+        return { ...asset };
+      });
+    }
 
     const assets: InfrastructureAsset[] = [];
     if (!project.data) return assets;
@@ -1065,11 +1133,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const transformers = project.data.transformers || [];
 
     // 1. Group buses by substation or create substation for unique names
-    const substationsMap = new Map<string, { lat: number; lng: number }>();
+    const substationsMap = new Map<string, { lat: number; lng: number; voltageValues: number[] }>();
     buses.forEach(bus => {
       if (bus && bus.lat !== undefined && bus.lat !== null && bus.lng !== undefined && bus.lng !== null) {
         const name = bus.substation_name || bus.name;
-        substationsMap.set(name, { lat: bus.lat, lng: bus.lng });
+        const entry = substationsMap.get(name) ?? { lat: bus.lat, lng: bus.lng, voltageValues: [] };
+        const voltage = worstVoltageMetric(bus);
+        if (voltage !== null) entry.voltageValues.push(voltage);
+        substationsMap.set(name, entry);
       }
     });
 
@@ -1079,7 +1150,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         name: `${name} Substation`,
         class: 'substation',
         subtype: 'transmission',
-        coordinates: [{ lat: coords.lat, lng: coords.lng }]
+        coordinates: [{ lat: coords.lat, lng: coords.lng }],
+        heatmapValue: coords.voltageValues.reduce<number | undefined>((worst, value) => {
+          if (worst === undefined) return value;
+          return Math.abs(value - 1) > Math.abs(worst - 1) ? value : worst;
+        }, undefined),
       });
     });
 
@@ -1119,7 +1194,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
             name: line.name,
             class: 'power_line',
             subtype: 'power',
-            coordinates: coords
+            coordinates: coords,
+            heatmapValue: finiteMetric(line.solved_loading_percent) ?? undefined,
           });
         }
       }
@@ -1145,7 +1221,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
             name: tf.name,
             class: 'transformer',
             subtype: 'transmission',
-            coordinates: coords
+            coordinates: coords,
+            heatmapValue: finiteMetric(tf.solved_loading_percent) ?? undefined,
           });
         }
       }
@@ -1185,8 +1262,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       };
       renderable.geometry?.dispose();
       if (Array.isArray(renderable.material)) {
-        renderable.material.forEach(material => material.dispose());
+        renderable.material.forEach(material => {
+          const mapped = material as THREE.Material & { map?: THREE.Texture | null };
+          mapped.map?.dispose();
+          material.dispose();
+        });
       } else {
+        const mapped = renderable.material as (THREE.Material & { map?: THREE.Texture | null }) | undefined;
+        mapped?.map?.dispose();
         renderable.material?.dispose();
       }
     });
@@ -1257,6 +1340,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       }
 
       if (primaryMesh) {
+        this.applyAssetHeatmapStyle(primaryMesh, asset);
         // Register primary mesh and its recursive children for hover checks
         primaryMesh.traverse((child) => {
           if (child instanceof THREE.Mesh) {
@@ -1266,6 +1350,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         this.contentGroup.add(group);
       }
     });
+
+    this.createBatchedMetricMarkers(assets);
 
     // Conductors and cables use a detailed renderer for small grids and a
     // single batched draw call for large imported networks.
@@ -1284,6 +1370,133 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.rootGroup.traverse((child) => {
       child.frustumCulled = false;
     });
+  }
+
+  private assetMatchesHeatmap(asset: InfrastructureAsset): boolean {
+    const mode = this.heatmapMode();
+    return (mode === 'voltage' && asset.class === 'substation') ||
+      (mode === 'line' && (asset.class === 'power_line' || asset.class === 'cable')) ||
+      (mode === 'transformer' && asset.class === 'transformer');
+  }
+
+  private assetHeatmapColor(asset: InfrastructureAsset): string | null {
+    const mode = this.heatmapMode();
+    const value = finiteMetric(asset.heatmapValue);
+    if (mode === 'off' || !this.assetMatchesHeatmap(asset) || value === null) return null;
+    return heatmapColor(mode, value);
+  }
+
+  private applyAssetHeatmapStyle(object: THREE.Object3D, asset: InfrastructureAsset): void {
+    const mode = this.heatmapMode();
+    if (mode === 'off') return;
+    const isTarget = this.assetMatchesHeatmap(asset);
+    const metricColor = this.assetHeatmapColor(asset);
+    const displayColor = metricColor ?? (isTarget ? '#334047' : '#202B30');
+    const opacity = metricColor ? 1 : (isTarget ? 0.34 : 0.24);
+
+    object.traverse(child => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const styled = material as THREE.Material & {
+          color?: THREE.Color;
+          emissive?: THREE.Color;
+          opacity: number;
+          transparent: boolean;
+          needsUpdate: boolean;
+        };
+        styled.color?.set(displayColor);
+        if (styled.emissive && metricColor) {
+          styled.emissive.set(displayColor).multiplyScalar(0.18);
+        }
+        styled.transparent = opacity < 1 || styled.transparent;
+        styled.opacity = Math.min(styled.opacity, opacity);
+        styled.needsUpdate = true;
+      }
+    });
+  }
+
+  private lineRenderColor(line: InfrastructureAsset): string {
+    const mode = this.heatmapMode();
+    if (mode === 'off') return '#39FF14';
+    if (mode !== 'line') return '#23363A';
+    return this.assetHeatmapColor(line) ?? '#334047';
+  }
+
+  private createBatchedMetricMarkers(assets: InfrastructureAsset[]): void {
+    const markerAssets = assets.filter(asset =>
+      asset.coordinates.length > 0 && this.assetMatchesHeatmap(asset) && this.assetHeatmapColor(asset) !== null,
+    );
+    if (markerAssets.length === 0) return;
+
+    const markerHeight = this.normalizedProject()?.id === 'WEST_COAST_GRID' ? 24 : 420;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    for (const asset of markerAssets) {
+      const position = this.latLngToMeters(asset.coordinates[0].lat, asset.coordinates[0].lng);
+      positions.push(position.x, markerHeight, position.z);
+      const color = new THREE.Color(this.assetHeatmapColor(asset) ?? '#334047');
+      colors.push(color.r, color.g, color.b);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const markerTexture = this.createMetricMarkerTexture();
+
+    const halo = new THREE.Points(
+      geometry.clone(),
+      new THREE.PointsMaterial({
+        color: '#E8FCFF',
+        map: markerTexture,
+        size: 19,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0.88,
+        alphaTest: 0.08,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    halo.name = 'heatmap-metric-marker-halos';
+    halo.renderOrder = 110;
+    halo.userData['pointAssets'] = markerAssets;
+    this.contentGroup.add(halo);
+
+    const markers = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({
+        map: markerTexture,
+        size: 12,
+        sizeAttenuation: false,
+        vertexColors: true,
+        transparent: true,
+        alphaTest: 0.08,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    markers.name = 'heatmap-metric-markers';
+    markers.renderOrder = 111;
+    markers.userData['pointAssets'] = markerAssets;
+    markers.userData['heatmapMode'] = this.heatmapMode();
+    this.contentGroup.add(markers);
+  }
+
+  private createMetricMarkerTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.clearRect(0, 0, 64, 64);
+      context.fillStyle = '#FFFFFF';
+      context.beginPath();
+      context.arc(32, 32, 29, 0, Math.PI * 2);
+      context.fill();
+    }
+    return new THREE.CanvasTexture(canvas);
   }
 
   // ================= PROGRAMMATIC 3D MODELS GENERATORS =================
@@ -1581,6 +1794,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
    */
   private createBatchedPowerLines3D(lines: InfrastructureAsset[]) {
     const positions: number[] = [];
+    const colors: number[] = [];
+    const segmentAssets: InfrastructureAsset[] = [];
     const isRegionalGrid = this.normalizedProject()?.id !== 'WEST_COAST_GRID';
 
     lines.forEach(line => {
@@ -1604,6 +1819,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
             startPoint.x, startPoint.y, startPoint.z,
             endPoint.x, endPoint.y, endPoint.z,
           );
+          const color = new THREE.Color(this.lineRenderColor(line));
+          colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+          segmentAssets.push(line);
         }
       }
     });
@@ -1612,13 +1830,16 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     const material = new THREE.LineBasicMaterial({
-      color: 0x39ff14,
+      vertexColors: true,
       transparent: true,
       opacity: 0.85,
     });
     const lineSegments = new THREE.LineSegments(geometry, material);
     lineSegments.name = 'batched-grid-conductors';
+    lineSegments.userData['segmentAssets'] = segmentAssets;
+    lineSegments.userData['heatmapMode'] = this.heatmapMode();
     lineSegments.frustumCulled = false;
     this.contentGroup.add(lineSegments);
   }
@@ -1646,15 +1867,19 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const glowRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor;
 
     // Materials: Dark green core and vibrant neon-green glowing outer jacket
+    const renderColor = this.lineRenderColor(line);
+    const lineIsTarget = this.heatmapMode() === 'line' && this.assetHeatmapColor(line) !== null;
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0x003311, // Much darker, high-contrast forest green core
+      color: renderColor,
+      transparent: this.heatmapMode() !== 'off' && !lineIsTarget,
+      opacity: this.heatmapMode() !== 'off' && !lineIsTarget ? 0.35 : 1,
       side: THREE.DoubleSide
     });
 
     const glowMat = new THREE.MeshBasicMaterial({
-      color: 0x39FF14, // Ultra-vibrant neon green
+      color: renderColor,
       transparent: true,
-      opacity: 0.35,    // Highly visible glowing envelope
+      opacity: lineIsTarget ? 0.55 : (this.heatmapMode() === 'off' ? 0.35 : 0.12),
       depthWrite: false, // Prevents transparent sleeve from clipping other depth objects
       side: THREE.DoubleSide
     });
@@ -1704,6 +1929,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           const coreMesh = new THREE.Mesh(coreGeo, coreMat);
           coreMesh.position.copy(segmentMid);
           coreMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          this.hoverableMeshesMap.set(coreMesh, line);
           this.contentGroup.add(coreMesh);
 
           // Glow cylinder segment
@@ -1711,6 +1937,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           const glowMesh = new THREE.Mesh(glowGeo, glowMat);
           glowMesh.position.copy(segmentMid);
           glowMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          this.hoverableMeshesMap.set(glowMesh, line);
           this.contentGroup.add(glowMesh);
         }
 
@@ -1851,6 +2078,17 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       for (const intersect of intersects) {
         const obj = intersect.object;
         match = this.hoverableMeshesMap.get(obj);
+        if (!match) {
+          const segmentAssets = obj.userData?.['segmentAssets'] as InfrastructureAsset[] | undefined;
+          const segmentIndex = intersect.index;
+          if (segmentAssets && typeof segmentIndex === 'number') {
+            match = segmentAssets[Math.floor(segmentIndex / 2)];
+          }
+          const pointAssets = obj.userData?.['pointAssets'] as InfrastructureAsset[] | undefined;
+          if (!match && pointAssets && typeof segmentIndex === 'number') {
+            match = pointAssets[segmentIndex];
+          }
+        }
         if (match) break;
       }
 

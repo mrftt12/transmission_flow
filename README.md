@@ -12,6 +12,8 @@ View your app in AI Studio: https://ai.studio/apps/ffda2397-f363-4eea-b9ec-c2b39
 
 **Prerequisites:** Node.js 22 or newer
 
+Start with the workflow guide: [HELP.md](HELP.md)
+
 
 1. Install dependencies:
    `npm install`

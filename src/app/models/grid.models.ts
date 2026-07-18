@@ -52,9 +52,14 @@ export interface Line {
   r_pu: number;
   x_pu: number;
   length_km: number;
+  max_i_ka?: number;
+  df?: number;
+  parallel?: number;
+  max_loading_percent?: number;
   coordinates?: GeoCoordinate[];
   solved_p_flow?: number;
   solved_q_flow?: number;
+  solved_loading_percent?: number;
 }
 
 export interface Transformer {
@@ -65,9 +70,14 @@ export interface Transformer {
   r_pu: number;
   x_pu: number;
   tap: number;
+  sn_mva?: number;
+  df?: number;
+  parallel?: number;
+  max_loading_percent?: number;
   coordinates?: GeoCoordinate[];
   solved_p_flow?: number;
   solved_q_flow?: number;
+  solved_loading_percent?: number;
 }
 
 export interface ProjectData {
@@ -106,6 +116,6 @@ export interface SimulationResult {
   losses_mw: number;
   residual: number;
   busResults: BusSimulationResult[];
-  lineResults?: { id: string; p_flow: number; q_flow: number }[];
-  transformerResults?: { id: string; p_flow: number; q_flow: number }[];
+  lineResults?: { id: string; p_flow: number; q_flow: number; loading_percent?: number }[];
+  transformerResults?: { id: string; p_flow: number; q_flow: number; loading_percent?: number }[];
 }

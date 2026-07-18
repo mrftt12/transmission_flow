@@ -8,6 +8,14 @@ import { GridStateService } from '../../services/grid-state.service';
 import { AuthService } from '../../services/auth.service';
 import { Theme } from '../../services/theme';
 import { SpatialViewComponent } from './spatial-view';
+import {
+  HEATMAP_SCALES,
+  finiteMetric,
+  heatmapColor,
+  heatmapGradient,
+  type HeatmapMode,
+  worstVoltageMetric,
+} from './heatmap.utils';
 
 const VOLTAGE_CLASS_COLORS = [
   '#56B4E9',
@@ -74,15 +82,22 @@ interface AxisTransform {
 
           <div class="flex items-center gap-2">
             <!-- Theme Toggle Button -->
-            <button 
-              (click)="theme.toggleTheme()" 
-              class="p-2 hover:bg-app-surface-hover text-app-muted hover:text-app-text-bright rounded-lg transition-all cursor-pointer flex items-center justify-center"
-              [title]="theme.currentTheme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
-            >
+              <button 
+                (click)="theme.toggleTheme()" 
+                class="p-2 hover:bg-app-surface-hover text-app-muted hover:text-app-text-bright rounded-lg transition-all cursor-pointer flex items-center justify-center"
+                [title]="theme.currentTheme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+              >
               <mat-icon class="text-[20px] w-5 h-5 flex items-center justify-center">
                 {{ theme.currentTheme() === 'dark' ? 'light_mode' : 'dark_mode' }}
               </mat-icon>
             </button>
+
+            <a
+              routerLink="/help/overview"
+              class="px-2.5 py-1.5 bg-app-surface-hover border border-app-border rounded-lg text-[10px] uppercase font-bold tracking-widest text-app-muted hover:text-app-text-bright hover:border-[#4f98a3] hover:bg-app-surface transition-all cursor-pointer"
+            >
+              Help
+            </a>
 
             <button 
               (click)="saveProject()"
@@ -193,6 +208,60 @@ interface AxisTransform {
             </button>
           </div>
 
+          <!-- Solved-state heatmap selector shared by SLD and Map. -->
+          @if (gridState.simulationResults()) {
+            <section
+            id="heatmap-selector-hud"
+            class="absolute top-[3.75rem] right-12 z-30 flex items-center gap-1 rounded-lg border border-[#4f98a3]/25 bg-[#10151A]/95 p-1 shadow-xl backdrop-blur-md"
+            aria-label="Power flow heatmap"
+            [attr.data-heatmap-mode]="heatmapMode()"
+          >
+            <span class="px-2 text-[8px] font-bold tracking-[0.18em] text-[#7BC2CC] font-mono">HEATMAP</span>
+            @for (mode of heatmapModes; track mode.value) {
+              <button
+                type="button"
+                [id]="'heatmap-mode-' + mode.value"
+                [disabled]="!isHeatmapModeAvailable(mode.value)"
+                [attr.aria-pressed]="heatmapMode() === mode.value"
+                [title]="heatmapModeTitle(mode.value)"
+                [class]="heatmapButtonClass(mode.value)"
+                (click)="setHeatmapMode(mode.value)"
+              >
+                {{ mode.label }}
+              </button>
+            }
+            </section>
+
+            @if (activeHeatmapScale(); as scale) {
+              <section
+              id="heatmap-legend"
+              class="absolute top-[6.35rem] right-12 z-30 w-72 rounded-lg border border-[#4f98a3]/30 bg-[#10151A]/95 px-2.5 py-2 font-mono shadow-2xl backdrop-blur-md"
+              [attr.data-heatmap-mode]="heatmapMode()"
+              aria-live="polite"
+            >
+              <div class="mb-1.5 flex items-start justify-between gap-2">
+                <div class="min-w-0" data-heatmap-legend-heading>
+                  <div class="whitespace-nowrap text-[8px] font-bold tracking-[0.12em] text-gray-100">{{ scale.title }}</div>
+                  <div class="mt-0.5 whitespace-nowrap text-[7px] font-semibold tracking-[0.1em] text-[#7BC2CC]">{{ scale.unit }}</div>
+                </div>
+                <div class="shrink-0 pt-0.5 text-right text-[7px] text-gray-400" data-heatmap-summary>
+                  {{ heatmapSummary().count }} · {{ heatmapSummary().range }}
+                </div>
+              </div>
+              <div
+                class="h-2 rounded-sm border border-white/20 shadow-[0_0_9px_rgba(79,152,163,0.16)]"
+                [style.background]="activeHeatmapGradient()"
+                data-heatmap-gradient
+              ></div>
+              <div class="mt-1 flex justify-between text-[7px] font-semibold text-gray-300">
+                @for (stop of scale.stops; track stop.value) {
+                  <span>{{ stop.label }}</span>
+                }
+              </div>
+              </section>
+            }
+          }
+
           @if (viewMode() === 'sld') {
           <!-- SLD Navigation Guide / Control overlay at top-left of the canvas (only if viewMode is sld) -->
           <div class="absolute top-4 left-4 p-3 bg-[#12161B]/90 backdrop-blur-md rounded-xl border border-[#4f98a3]/20 shadow-xl pointer-events-auto z-10 flex flex-col gap-2 font-mono text-[9px] text-gray-400 select-none">
@@ -227,7 +296,7 @@ interface AxisTransform {
                 </span>
               </div>
             }
-            @if (isThreePhaseDistributionGrid()) {
+            @if (isThreePhaseDistributionGrid() && heatmapMode() === 'off') {
               <section
                 class="mt-0.5 border-t border-gray-800 pt-2 max-w-60"
                 id="voltage-class-legend"
@@ -283,6 +352,8 @@ interface AxisTransform {
                 [attr.data-line-id]="line.id"
                 [attr.data-voltage-class]="getLineVoltageClass(line)"
                 [attr.data-line-geometry]="route?.routed ? 'stored' : 'fallback'"
+                [attr.data-heatmap-mode]="heatmapMode()"
+                [attr.data-heatmap-value]="getLineHeatmapValue(line)"
               >
                 @if (route) {
                   @let lineColor = getLineStroke(line);
@@ -295,11 +366,26 @@ interface AxisTransform {
                     stroke-linejoin="round"
                     [attr.data-line-routed]="route.routed"
                   />
+                  @if (selectedId() === line.id) {
+                    <polyline
+                      [attr.points]="route.pointString"
+                      stroke="#BFF8FF"
+                      stroke-width="7"
+                      opacity="0.55"
+                      fill="none"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      pointer-events="none"
+                      data-selection-outline="true"
+                    />
+                  }
                   <polyline
                     [attr.points]="route.pointString"
                     [attr.stroke]="lineColor"
                     [attr.stroke-width]="selectedId() === line.id ? 4 : 2"
-                    [attr.opacity]="selectedId() === line.id ? 1 : 0.92"
+                    [attr.opacity]="selectedId() === line.id ? 1 : getHeatmapOpacity('line', getLineHeatmapValue(line))"
+                    [attr.data-heatmap-color]="lineColor"
+                    [attr.data-heatmap-value]="getLineHeatmapValue(line)"
                     data-line-conductor="true"
                     [attr.data-line-routed]="route.routed"
                     fill="none"
@@ -316,12 +402,15 @@ interface AxisTransform {
                     <polygon 
                       [attr.points]="getArrowPoints(route.midpoint.x, route.midpoint.y, route.tangent.x, route.tangent.y)"
                       [attr.fill]="lineColor"
+                      [attr.opacity]="getHeatmapLabelOpacity('line')"
                     />
                     <text 
                       [attr.x]="route.midpoint.x + 10"
                       [attr.y]="route.midpoint.y - 10"
                       [attr.fill]="lineColor"
+                      [attr.opacity]="getHeatmapLabelOpacity('line')"
                       class="text-[9px] font-mono font-bold"
+                      data-flow-telemetry="true"
                     >
                       {{ flowVal.toFixed(1) }} MW
                     </text>
@@ -332,7 +421,16 @@ interface AxisTransform {
 
             <!-- Transformers Connections -->
             @for (tf of activeData().transformers; track tf.id) {
-              <g (click)="selectElement($event, 'transformer', tf.id)" class="group cursor-pointer">
+              @let transformerColor = getTransformerStroke(tf);
+              <g
+                (click)="selectElement($event, 'transformer', tf.id)"
+                class="group cursor-pointer"
+                [attr.data-transformer-id]="tf.id"
+                [attr.data-heatmap-mode]="heatmapMode()"
+                [attr.data-heatmap-value]="getTransformerHeatmapValue(tf)"
+                [attr.data-heatmap-color]="transformerColor"
+                [attr.opacity]="selectedId() === tf.id ? 1 : getHeatmapOpacity('transformer', getTransformerHeatmapValue(tf))"
+              >
                 @if (getBusCoords(tf.from_bus) && getBusCoords(tf.to_bus)) {
                   @let from = getBusCoords(tf.from_bus)!;
                   @let to = getBusCoords(tf.to_bus)!;
@@ -342,13 +440,30 @@ interface AxisTransform {
                   <line 
                     [attr.x1]="from.x" [attr.y1]="from.y" 
                     [attr.x2]="to.x" [attr.y2]="to.y" 
-                    [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#325055'" 
-                    stroke-width="1.5"
+                    [attr.stroke]="transformerColor"
+                    [attr.stroke-width]="heatmapMode() === 'transformer' ? 3.5 : 1.5"
+                    data-transformer-connector="true"
                   />
 
                   <!-- Interlocked circles -->
-                  <circle [attr.cx]="midX - 5" [attr.cy]="midY" r="8" fill="#0A0C0E" [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#2a727c'" stroke-width="1.5"/>
-                  <circle [attr.cx]="midX + 5" [attr.cy]="midY" r="8" fill="none" [attr.stroke]="selectedId() === tf.id ? '#4f98a3' : '#2a727c'" stroke-width="1.5"/>
+                  @if (heatmapMode() === 'transformer' && getTransformerHeatmapValue(tf) !== null) {
+                    <circle
+                      [attr.cx]="midX"
+                      [attr.cy]="midY"
+                      r="14"
+                      fill="none"
+                      [attr.stroke]="transformerColor"
+                      stroke-width="6"
+                      opacity="0.24"
+                      pointer-events="none"
+                      data-transformer-heatmap-halo="true"
+                    />
+                  }
+                  @if (selectedId() === tf.id) {
+                    <circle [attr.cx]="midX" [attr.cy]="midY" r="13" fill="none" stroke="#BFF8FF" stroke-width="1.25" opacity="0.85" data-selection-outline="true"/>
+                  }
+                  <circle [attr.cx]="midX - 5" [attr.cy]="midY" r="8" fill="#0A0C0E" [attr.stroke]="transformerColor" [attr.stroke-width]="heatmapMode() === 'transformer' ? 3 : 1.5" data-transformer-glyph="true"/>
+                  <circle [attr.cx]="midX + 5" [attr.cy]="midY" r="8" fill="none" [attr.stroke]="transformerColor" [attr.stroke-width]="heatmapMode() === 'transformer' ? 3 : 1.5" data-transformer-glyph="true"/>
                   
                   <text [attr.x]="midX - 18" [attr.y]="midY - 12" fill="#4f98a3" class="text-[8px] font-mono">
                     TAP: {{ tf.tap }}
@@ -378,7 +493,12 @@ interface AxisTransform {
 
             <!-- Loads -->
             @for (ld of activeData().loads; track ld.id) {
-              <g class="cursor-pointer" (click)="selectElement($event, 'load', ld.id)">
+              <g
+                class="cursor-pointer"
+                (click)="selectElement($event, 'load', ld.id)"
+                [attr.data-load-id]="ld.id"
+                [attr.opacity]="getPeripheralTelemetryOpacity(ld.id)"
+              >
                 @if (getBusCoords(ld.bus_id)) {
                   @let bus = getBusCoords(ld.bus_id)!;
                   @let loadY = bus.y + 40;
@@ -406,6 +526,10 @@ interface AxisTransform {
                 class="cursor-pointer"
                 [attr.data-bus-id]="bus.id"
                 [attr.data-voltage-class]="getBusVoltageClass(bus)"
+                [attr.data-heatmap-mode]="heatmapMode()"
+                [attr.data-heatmap-value]="getBusHeatmapValue(bus)"
+                [attr.data-heatmap-color]="busColor"
+                [attr.opacity]="selectedId() === bus.id ? 1 : getHeatmapOpacity('bus', getBusHeatmapValue(bus))"
               >
                 <!-- Interactive drag area (transparent overlay) -->
                 <rect 
@@ -457,8 +581,10 @@ interface AxisTransform {
                     width="48"
                     height="4"
                     [attr.fill]="busColor"
-                    [attr.stroke]="selectedId() === bus.id ? '#BFF8FF' : 'none'"
-                    [attr.stroke-width]="selectedId() === bus.id ? 2 : 0"
+                    [attr.stroke]="selectedId() === bus.id ? '#BFF8FF' : (heatmapMode() === 'voltage' ? busColor : 'none')"
+                    [attr.stroke-width]="selectedId() === bus.id ? 2 : (heatmapMode() === 'voltage' ? 1.5 : 0)"
+                    [attr.data-bus-heatmap-emphasis]="heatmapMode() === 'voltage' ? 'true' : null"
+                    [style.filter]="heatmapMode() === 'voltage' ? 'drop-shadow(0 0 3px ' + busColor + ')' : null"
                     data-bus-symbol="bar"
                     class="transition-all"
                   />
@@ -484,8 +610,10 @@ interface AxisTransform {
                       [attr.x]="coords.x"
                       [attr.y]="coords.y - 8"
                       fill="#22dae3"
+                      [attr.opacity]="getVoltageAnnotationOpacity()"
                       class="text-[7.5px] font-mono font-bold"
                       text-anchor="middle"
+                      data-voltage-annotation="true"
                     >
                       {{ bus.vm_a?.toFixed(3) ?? bus.v_mag?.toFixed(3) }}/{{ bus.vm_b?.toFixed(3) ?? bus.v_mag?.toFixed(3) }}/{{ bus.vm_c?.toFixed(3) ?? bus.v_mag?.toFixed(3) }} pu
                     </text>
@@ -494,8 +622,10 @@ interface AxisTransform {
                       [attr.x]="coords.x"
                       [attr.y]="coords.y - 8"
                       [attr.fill]="bus.v_mag < 0.95 ? '#ffb040' : (bus.v_mag > 1.05 ? '#ff5f5f' : '#22dae3')"
+                      [attr.opacity]="getVoltageAnnotationOpacity()"
                       class="text-[8px] font-mono font-bold"
                       text-anchor="middle"
+                      data-voltage-annotation="true"
                     >
                       {{ bus.v_mag.toFixed(3) }} pu
                     </text>
@@ -521,7 +651,11 @@ interface AxisTransform {
           </svg>
           } @else {
             <!-- Beautiful High-Fidelity 3D Spatial Maps View (Google Maps + WebGL + ThreeJS) -->
-            <app-spatial-view class="w-full h-full block animate-fade-in"></app-spatial-view>
+            <app-spatial-view
+              class="w-full h-full block animate-fade-in"
+              [heatmapMode]="heatmapMode()"
+              [attr.data-heatmap-mode]="heatmapMode()"
+            ></app-spatial-view>
           }
 
           <!-- Toggle East Pane Button -->
@@ -1009,11 +1143,65 @@ export class EditorComponent {
   // States
   activeTool = signal<'pointer' | 'bus' | 'generator' | 'load' | 'line' | 'transformer'>('pointer');
   viewMode = signal<'sld' | 'map'>('sld');
+  heatmapMode = signal<HeatmapMode>('off');
+  readonly heatmapModes: readonly { value: HeatmapMode; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'voltage', label: 'Voltage' },
+    { value: 'line', label: 'Line' },
+    { value: 'transformer', label: 'Transformer' },
+  ];
   selectedId = signal<string | null>(null);
   selectedType = signal<'bus' | 'generator' | 'load' | 'line' | 'transformer' | null>(null);
   activeTab = signal<'sim' | 'props' | 'settings'>('sim');
   eastCollapsed = signal<boolean>(false);
   southCollapsed = signal<boolean>(false);
+
+  private currentBusResults = computed(() => new Map(
+    (this.gridState.simulationResults()?.busResults ?? []).map(result => [result.id, result]),
+  ));
+  private currentLineResults = computed(() => new Map(
+    (this.gridState.simulationResults()?.lineResults ?? []).map(result => [result.id, result]),
+  ));
+  private currentTransformerResults = computed(() => new Map(
+    (this.gridState.simulationResults()?.transformerResults ?? []).map(result => [result.id, result]),
+  ));
+
+  heatmapAvailability = computed(() => ({
+    voltage: Array.from(this.currentBusResults().values()).some(result => worstVoltageMetric(result) !== null),
+    line: Array.from(this.currentLineResults().values()).some(result => finiteMetric(result.loading_percent) !== null),
+    transformer: Array.from(this.currentTransformerResults().values()).some(result => finiteMetric(result.loading_percent) !== null),
+  }));
+
+  activeHeatmapScale = computed(() => {
+    const mode = this.heatmapMode();
+    return mode === 'off' ? null : HEATMAP_SCALES[mode];
+  });
+
+  activeHeatmapGradient = computed(() => {
+    const mode = this.heatmapMode();
+    return mode === 'off' ? '' : heatmapGradient(mode);
+  });
+
+  heatmapSummary = computed(() => {
+    const mode = this.heatmapMode();
+    const values = mode === 'voltage'
+      ? Array.from(this.currentBusResults().values()).map(result => worstVoltageMetric(result))
+      : mode === 'line'
+        ? Array.from(this.currentLineResults().values()).map(result => result.loading_percent)
+        : mode === 'transformer'
+          ? Array.from(this.currentTransformerResults().values()).map(result => result.loading_percent)
+          : [];
+    const finiteValues = values
+      .map(value => finiteMetric(value))
+      .filter((value): value is number => value !== null);
+    if (finiteValues.length === 0) return { count: 0, range: 'No data' };
+    const decimals = mode === 'voltage' ? 3 : 1;
+    const unit = mode === 'voltage' ? ' p.u.' : '%';
+    return {
+      count: finiteValues.length,
+      range: `${Math.min(...finiteValues).toFixed(decimals)}–${Math.max(...finiteValues).toFixed(decimals)}${unit}`,
+    };
+  });
 
   toggleEast() {
     this.eastCollapsed.update(v => !v);
@@ -1244,10 +1432,87 @@ export class EditorComponent {
         if (c) c.scrollTop = c.scrollHeight;
       }, 50);
     });
+
+    effect(() => {
+      const activeProjectId = this.gridState.activeProject()?.id;
+      const hasResults = this.gridState.simulationResults() !== null;
+      const mode = this.heatmapMode();
+      if (!activeProjectId || !hasResults || (mode !== 'off' && !this.isHeatmapModeAvailable(mode))) {
+        this.heatmapMode.set('off');
+      }
+    });
   }
 
   activeData() {
     return this.gridState.topology();
+  }
+
+  setHeatmapMode(mode: HeatmapMode): void {
+    if (this.isHeatmapModeAvailable(mode)) {
+      this.heatmapMode.set(mode);
+    }
+  }
+
+  isHeatmapModeAvailable(mode: HeatmapMode): boolean {
+    if (mode === 'off') return true;
+    return this.heatmapAvailability()[mode];
+  }
+
+  heatmapModeTitle(mode: HeatmapMode): string {
+    if (mode === 'off') return 'Disable result heatmap';
+    if (this.isHeatmapModeAvailable(mode)) return `Show ${HEATMAP_SCALES[mode].title.toLowerCase()}`;
+    if (mode === 'voltage') return 'No solved bus voltage data';
+    if (mode === 'line') return 'No solved line loading data';
+    return 'No solved transformer loading data';
+  }
+
+  heatmapButtonClass(mode: HeatmapMode): string {
+    const base = 'rounded px-2 py-1 text-[8px] font-bold uppercase tracking-wider font-mono transition-colors ';
+    if (!this.isHeatmapModeAvailable(mode)) {
+      return `${base}cursor-not-allowed text-gray-700 opacity-55`;
+    }
+    if (this.heatmapMode() === mode) {
+      return `${base}cursor-pointer bg-[#7BC2CC] text-[#071014] shadow-[0_0_8px_rgba(123,194,204,0.35)]`;
+    }
+    return `${base}cursor-pointer text-gray-400 hover:bg-gray-800 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7BC2CC]`;
+  }
+
+  getBusHeatmapValue(bus: Bus): number | null {
+    return worstVoltageMetric(this.currentBusResults().get(bus.id));
+  }
+
+  getLineHeatmapValue(line: Line): number | null {
+    return finiteMetric(this.currentLineResults().get(line.id)?.loading_percent);
+  }
+
+  getTransformerHeatmapValue(transformer: Transformer): number | null {
+    return finiteMetric(this.currentTransformerResults().get(transformer.id)?.loading_percent);
+  }
+
+  getHeatmapOpacity(asset: 'bus' | 'line' | 'transformer', value: number | null | undefined): number {
+    const mode = this.heatmapMode();
+    if (mode === 'off') return 1;
+    const isTarget = (mode === 'voltage' && asset === 'bus') || mode === asset;
+    if (!isTarget) return 0.24;
+    return finiteMetric(value) === null ? 0.28 : 1;
+  }
+
+  getHeatmapLabelOpacity(asset: 'bus' | 'line' | 'transformer'): number {
+    const mode = this.heatmapMode();
+    if (mode === 'off') return 1;
+    const isTarget = (mode === 'voltage' && asset === 'bus') || mode === asset;
+    return isTarget ? 1 : 0.28;
+  }
+
+  getPeripheralTelemetryOpacity(id: string): number {
+    const mode = this.heatmapMode();
+    if (mode !== 'voltage' && mode !== 'line') return 1;
+    return this.selectedId() === id ? 1 : 0.28;
+  }
+
+  getVoltageAnnotationOpacity(): number {
+    const mode = this.heatmapMode();
+    return mode === 'voltage' || mode === 'line' ? 0.55 : 1;
   }
 
   isThreePhaseGrid(): boolean {
@@ -1277,6 +1542,10 @@ export class EditorComponent {
   }
 
   getBusFill(bus: Bus): string {
+    if (this.heatmapMode() === 'voltage') {
+      const value = this.getBusHeatmapValue(bus);
+      return value === null ? '#334047' : heatmapColor('voltage', value);
+    }
     if (this.isThreePhaseDistributionGrid()) {
       return this.voltageColorByKv().get(bus.base_kv) ?? '#E0E0E0';
     }
@@ -1284,6 +1553,10 @@ export class EditorComponent {
   }
 
   getLineStroke(line: Line): string {
+    if (this.heatmapMode() === 'line') {
+      const value = this.getLineHeatmapValue(line);
+      return value === null ? '#334047' : heatmapColor('line', value);
+    }
     if (this.isThreePhaseDistributionGrid()) {
       const baseKv = this.getLineBaseKv(line);
       return baseKv === null
@@ -1291,6 +1564,14 @@ export class EditorComponent {
         : (this.voltageColorByKv().get(baseKv) ?? '#325055');
     }
     return this.selectedId() === line.id ? '#4f98a3' : '#325055';
+  }
+
+  getTransformerStroke(transformer: Transformer): string {
+    if (this.heatmapMode() === 'transformer') {
+      const value = this.getTransformerHeatmapValue(transformer);
+      return value === null ? '#334047' : heatmapColor('transformer', value);
+    }
+    return '#2a727c';
   }
 
   private getLineBaseKv(line: Line): number | null {

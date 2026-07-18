@@ -51,6 +51,10 @@ interface LineModel {
   r_pu: number;
   x_pu: number;
   length_km: number;
+  max_i_ka?: number;
+  df?: number;
+  parallel?: number;
+  max_loading_percent?: number;
 }
 interface TransformerModel {
   id: string;
@@ -60,6 +64,10 @@ interface TransformerModel {
   r_pu: number;
   x_pu: number;
   tap: number;
+  sn_mva?: number;
+  df?: number;
+  parallel?: number;
+  max_loading_percent?: number;
 }
 interface GridData {
   buses: BusModel[];
@@ -169,8 +177,8 @@ interface SimulationResult {
     va_c?: number;
     imbalance_percent?: number;
   }[];
-  lineResults?: { id: string; p_flow: number; q_flow: number }[];
-  transformerResults?: { id: string; p_flow: number; q_flow: number }[];
+  lineResults?: { id: string; p_flow: number; q_flow: number; loading_percent?: number }[];
+  transformerResults?: { id: string; p_flow: number; q_flow: number; loading_percent?: number }[];
 }
 
 interface Job {
@@ -211,6 +219,11 @@ const cx = {
   mag: (c: Complex): number => Math.sqrt(c.re * c.re + c.im * c.im),
   ang: (c: Complex): number => Math.atan2(c.im, c.re) * 180 / Math.PI
 };
+
+function positiveRating(value: number | undefined, missingDefault: number): number | null {
+  if (value === undefined) return missingDefault;
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
 
 // Gauss-Seidel Power Flow Solver
 function solvePowerFlow(data: GridData, params: { tolerance?: number; max_iterations?: number }): SimulationResult {
@@ -390,10 +403,56 @@ function solvePowerFlow(data: GridData, params: { tolerance?: number; max_iterat
     const lossLine = cx.add(S, S_rev);
     totalLossesMw += lossLine.re * baseMva;
 
+    const apparentMva = cx.mag(S) * baseMva;
+    const maxCurrentKa = positiveRating(line.max_i_ka, 2);
+    const deratingFactor = positiveRating(line.df, 1);
+    const parallel = positiveRating(line.parallel, 1);
+    const ratingMva = maxCurrentKa === null || deratingFactor === null || parallel === null
+      ? null
+      : Math.sqrt(3) * buses[fIdx].base_kv * maxCurrentKa * deratingFactor * parallel;
+    const loadingPercent = ratingMva !== null && Number.isFinite(ratingMva) && ratingMva > 0
+      ? apparentMva / ratingMva * 100
+      : undefined;
+
     return {
       id: line.id,
       p_flow: S.re * baseMva,
-      q_flow: S.im * baseMva
+      q_flow: S.im * baseMva,
+      ...(loadingPercent === undefined ? {} : { loading_percent: loadingPercent }),
+    };
+  });
+
+  const transformerResults = transformers.map(transformer => {
+    const fIdx = busIdxMap[transformer.from_bus];
+    const tIdx = busIdxMap[transformer.to_bus];
+    if (fIdx === undefined || tIdx === undefined) {
+      return { id: transformer.id, p_flow: 0, q_flow: 0 };
+    }
+
+    const r = transformer.r_pu || 0.01;
+    const x = transformer.x_pu || 0.08;
+    const tap = transformer.tap || 1;
+    const denom = r * r + x * x;
+    const y = cx.create(r / denom, -x / denom);
+    const hvVoltage = cx.div(V[fIdx], cx.create(tap, 0));
+    const current = cx.mul(cx.sub(hvVoltage, V[tIdx]), y);
+    const apparentPower = cx.mul(hvVoltage, cx.conj(current));
+    const apparentMva = cx.mag(apparentPower) * baseMva;
+    const nameplateMva = positiveRating(transformer.sn_mva, 100);
+    const deratingFactor = positiveRating(transformer.df, 1);
+    const parallel = positiveRating(transformer.parallel, 1);
+    const ratingMva = nameplateMva === null || deratingFactor === null || parallel === null
+      ? null
+      : nameplateMva * deratingFactor * parallel;
+    const loadingPercent = ratingMva !== null && Number.isFinite(ratingMva) && ratingMva > 0
+      ? apparentMva / ratingMva * 100
+      : undefined;
+
+    return {
+      id: transformer.id,
+      p_flow: apparentPower.re * baseMva,
+      q_flow: apparentPower.im * baseMva,
+      ...(loadingPercent === undefined ? {} : { loading_percent: loadingPercent }),
     };
   });
 
@@ -407,7 +466,8 @@ function solvePowerFlow(data: GridData, params: { tolerance?: number; max_iterat
     losses_mw: Math.abs(totalLossesMw),
     residual: maxDiff,
     busResults,
-    lineResults
+    lineResults,
+    transformerResults,
   };
 }
 

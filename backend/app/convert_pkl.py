@@ -376,7 +376,7 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                         seen_lines.add(lid)
 
                         line_coords = get_line_coords(idx)
-                        lines.append({
+                        line_data = {
                             "id": lid,
                             "from_bus": f"BUS_{from_val}",
                             "to_bus": f"BUS_{to_val}",
@@ -385,7 +385,12 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             "x_pu": float(row.get("x_ohm_per_km") or row.get("x_pu") or 0.15) / 100.0,
                             "length_km": float(row.get("length_km") or 10.0),
                             "coordinates": line_coords
-                        })
+                        }
+                        for field in ("max_i_ka", "df", "parallel", "max_loading_percent"):
+                            value = extract_scalar(row.get(field))
+                            if isinstance(value, (int, float)):
+                                line_data[field] = value
+                        lines.append(line_data)
                     except Exception as row_err:
                         print(f"[WARN] Failed to parse individual line row {idx}: {row_err}")
         except Exception as e:
@@ -393,15 +398,20 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
     elif isinstance(net, dict):
         custom_lines = net.get("lines") or net.get("data", {}).get("lines", [])
         for l in custom_lines:
-            lines.append({
+            line_data = {
                 "id": l.get("id"),
                 "from_bus": l.get("from_bus"),
                 "to_bus": l.get("to_bus"),
                 "name": l.get("name") or l.get("id"),
                 "r_pu": l.get("r_pu") or 0.01,
                 "x_pu": l.get("x_pu") or 0.05,
-                "length_km": l.get("length_km") or 10.0
-            })
+                "length_km": l.get("length_km") or 10.0,
+                "coordinates": l.get("coordinates"),
+            }
+            for field in ("max_i_ka", "df", "parallel", "max_loading_percent"):
+                if l.get(field) is not None:
+                    line_data[field] = l.get(field)
+            lines.append(line_data)
 
     # 3. Extract loads
     loads = []
@@ -574,7 +584,7 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             continue
                         seen_trafos.add(tid)
 
-                        transformers.append({
+                        transformer_data = {
                             "id": tid,
                             "from_bus": f"BUS_{hv_bus_val}",
                             "to_bus": f"BUS_{lv_bus_val}",
@@ -582,7 +592,12 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             "r_pu": 0.0,
                             "x_pu": float(row.get("vk_percent") or 10.0) / 100.0, # vk % approx
                             "tap": float(row.get("tap_pos") or 1.0)
-                        })
+                        }
+                        for field in ("sn_mva", "df", "parallel", "max_loading_percent"):
+                            value = extract_scalar(row.get(field))
+                            if isinstance(value, (int, float)):
+                                transformer_data[field] = value
+                        transformers.append(transformer_data)
                     except Exception as row_err:
                         print(f"[WARN] Failed to parse individual transformer row {idx}: {row_err}")
         except Exception as e:
@@ -590,15 +605,20 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
     elif isinstance(net, dict):
         custom_trafos = net.get("transformers") or net.get("data", {}).get("transformers", [])
         for tf in custom_trafos:
-            transformers.append({
+            transformer_data = {
                 "id": tf.get("id"),
                 "from_bus": tf.get("from_bus"),
                 "to_bus": tf.get("to_bus"),
                 "name": tf.get("name") or tf.get("id"),
                 "r_pu": tf.get("r_pu") or 0.0,
                 "x_pu": tf.get("x_pu") or 0.1,
-                "tap": tf.get("tap") or 1.0
-            })
+                "tap": tf.get("tap") or 1.0,
+                "coordinates": tf.get("coordinates"),
+            }
+            for field in ("sn_mva", "df", "parallel", "max_loading_percent"):
+                if tf.get(field) is not None:
+                    transformer_data[field] = tf.get(field)
+            transformers.append(transformer_data)
 
     # If custom files are loaded, we compile a full grid definition
     return {

@@ -1,10 +1,30 @@
 import uuid
 import os
 import json
+import math
 from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+
+def positive_rating(value, missing_default, label):
+    if value is None:
+        return missing_default
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise ValueError(f"{label} must be a positive finite value")
+    return parsed
+
+
+def optional_positive_rating(value, missing_default):
+    if value is None:
+        return missing_default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) and parsed > 0 else None
 
 app = FastAPI(
     title="ElectriSim Core API",
@@ -35,6 +55,19 @@ class BusSchema(BaseModel):
     y: float
     base_kv: float
     type: str
+    v_mag: Optional[float] = None
+    v_ang: Optional[float] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    substation_id: Optional[str] = None
+    substation_name: Optional[str] = None
+    vm_a: Optional[float] = None
+    vm_b: Optional[float] = None
+    vm_c: Optional[float] = None
+    va_a: Optional[float] = None
+    va_b: Optional[float] = None
+    va_c: Optional[float] = None
+    imbalance_percent: Optional[float] = None
 
 class GeneratorSchema(BaseModel):
     id: str
@@ -59,17 +92,39 @@ class LineSchema(BaseModel):
     r_pu: float
     x_pu: float
     length_km: float
+    max_i_ka: Optional[float] = None
+    df: Optional[float] = None
+    parallel: Optional[int] = None
+    max_loading_percent: Optional[float] = None
+    coordinates: Optional[List[Dict[str, float]]] = None
+
+class TransformerSchema(BaseModel):
+    id: str
+    from_bus: str
+    to_bus: str
+    name: str
+    r_pu: float
+    x_pu: float
+    tap: float
+    sn_mva: Optional[float] = None
+    df: Optional[float] = None
+    parallel: Optional[int] = None
+    max_loading_percent: Optional[float] = None
+    coordinates: Optional[List[Dict[str, float]]] = None
 
 class ProjectDataSchema(BaseModel):
     buses: List[BusSchema]
     generators: List[GeneratorSchema]
     loads: List[LoadSchema]
     lines: List[LineSchema]
+    transformers: List[TransformerSchema] = Field(default_factory=list)
 
 class ProjectSchema(BaseModel):
     id: Optional[str] = None
     name: str
     description: str
+    createdAt: Optional[str] = None
+    updatedAt: Optional[str] = None
     data: ProjectDataSchema
 
 class LoginRequest(BaseModel):
@@ -183,6 +238,15 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
         import pandapower as pp
         import pandapower.shortcircuit as sc
         import numpy as np
+
+        def finite_result_value(table, column, index):
+            if table is None or column not in table.columns or index not in table.index:
+                return None
+            try:
+                value = float(table.at[index, column])
+                return value if np.isfinite(value) else None
+            except (TypeError, ValueError, KeyError):
+                return None
         
         # Add dynamic properties to support original main.py code
         if not hasattr(pp.pandapowerNet, 'transformer'):
@@ -278,7 +342,12 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             r_ohm_per_km = (r_pu * z_base) / max(0.01, length_km)
             x_ohm_per_km = (x_pu * z_base) / max(0.01, length_km)
             
-            pp.create_line_from_values(
+            max_i_ka = positive_rating(line.get("max_i_ka"), 2.0, f"{line.get('id')} max_i_ka")
+            df = positive_rating(line.get("df"), 1.0, f"{line.get('id')} df")
+            parallel = int(positive_rating(line.get("parallel"), 1, f"{line.get('id')} parallel"))
+            max_loading_percent = line.get("max_loading_percent")
+
+            pp.create_line_from_parameters(
                 net,
                 from_bus=bus_map[from_id],
                 to_bus=bus_map[to_id],
@@ -286,7 +355,10 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                 r_ohm_per_km=r_ohm_per_km,
                 x_ohm_per_km=x_ohm_per_km,
                 c_nf_per_km=0.1,
-                max_i_ka=2.0,
+                max_i_ka=max_i_ka,
+                df=df,
+                parallel=parallel,
+                max_loading_percent=float(max_loading_percent) if max_loading_percent is not None else float("nan"),
                 name=line.get("id")
             )
             
@@ -310,20 +382,28 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             x_pu = float(tf.get("x_pu", 0.08))
             tap = float(tf.get("tap", 1.0))
             
-            pp.create_transformer_from_values(
+            sn_mva = positive_rating(tf.get("sn_mva"), 100.0, f"{tf.get('id')} sn_mva")
+            df = positive_rating(tf.get("df"), 1.0, f"{tf.get('id')} df")
+            parallel = int(positive_rating(tf.get("parallel"), 1, f"{tf.get('id')} parallel"))
+            max_loading_percent = tf.get("max_loading_percent")
+
+            pp.create_transformer_from_parameters(
                 net,
                 hv_bus=hv_bus,
                 lv_bus=lv_bus,
-                sn_mva=100.0,
+                sn_mva=sn_mva,
                 vn_hv_kv=hv_kv,
                 vn_lv_kv=lv_kv,
                 vkr_percent=r_pu * 100.0,
                 vk_percent=x_pu * 100.0,
                 pfe_kw=0,
                 i0_percent=0,
-                tp_pos=round((tap - 1.0) / 0.01),
-                tp_mid=0,
-                tp_st_percent=1.0,
+                tap_pos=round((tap - 1.0) / 0.01),
+                tap_neutral=0,
+                tap_step_percent=1.0,
+                df=df,
+                parallel=parallel,
+                max_loading_percent=float(max_loading_percent) if max_loading_percent is not None else float("nan"),
                 name=tf.get("id")
             )
             
@@ -357,7 +437,6 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             import pickle
             import pandas as pd
             import numpy as np
-            import math
             import multiconductor as mc
             import multiconductor.pycci.cci_powerflow as cci_powerflow
             
@@ -487,7 +566,12 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     x_ohm_per_km = (x_pu * z_base) / max(0.01, length_km)
                     
                     from multiconductor.tools.network_converters import _ensure_sequence_line_type
-                    std_name = _ensure_sequence_line_type(net_mc, r_ohm_per_km, x_ohm_per_km, 0.0)
+                    max_i_ka = positive_rating(
+                        line.get("max_i_ka"), 1.0, f"{line.get('id')} max_i_ka"
+                    )
+                    std_name = _ensure_sequence_line_type(
+                        net_mc, r_ohm_per_km, x_ohm_per_km, 0.0, max_i_ka=max_i_ka
+                    )
                     
                     mc.create_line(
                         net_mc,
@@ -522,21 +606,26 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     tap = float(tf.get("tap", 1.0))
                     
                     from multiconductor.tools.network_converters import _ensure_trafo_type
+                    sn_mva = positive_rating(
+                        tf.get("sn_mva"), 100.0, f"{tf.get('id')} sn_mva"
+                    )
+                    tap_pos = round((tap - 1.0) / 0.01)
                     std_name = _ensure_trafo_type(
                         net_mc,
-                        sn_mva=100.0,
+                        sn_mva=sn_mva,
                         vn_hv_kv=hv_kv,
                         vn_lv_kv=lv_kv,
                         vk_percent=x_pu * 100.0,
                         vkr_percent=r_pu * 100.0,
-                        name=tf.get("id")
+                        vector_group="Yg-Yg",
+                        tap_pos=tap_pos,
                     )
                     mc.create_transformer_3ph(
                         net_mc,
                         hv_bus=hv_bus,
                         lv_bus=lv_bus,
                         std_type=std_name,
-                        tap_pos=round((tap - 1.0) / 0.01),
+                        tap_pos=tap_pos,
                         name=tf.get("id")
                     )
 
@@ -598,6 +687,49 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                             "v_ang": v_ang
                         })
             
+            def max_finite_group_value(table, column, equipment_index):
+                if table is None or column not in table.columns:
+                    return None
+                try:
+                    values = table.xs(equipment_index, level=0)[column] if isinstance(table.index, pd.MultiIndex) else [table.at[equipment_index, column]]
+                    finite_values = [float(value) for value in values if value is not None and np.isfinite(float(value))]
+                    return max(finite_values) if finite_values else None
+                except (KeyError, TypeError, ValueError):
+                    return None
+
+            def multiconductor_line_loading(line_index, p_flow, q_flow):
+                supplied = max_finite_group_value(net_mc.res_line, "loading_percent", line_index)
+                if supplied is not None and (supplied > 0 or math.hypot(p_flow, q_flow) <= 1e-12):
+                    return supplied
+
+                current_values = []
+                for current_column in ("i_from_ka", "i_to_ka", "i_ka"):
+                    current = max_finite_group_value(net_mc.res_line, current_column, line_index)
+                    if current is not None:
+                        current_values.append(current)
+                if not current_values:
+                    return None
+
+                try:
+                    line_rows = net_mc.line.xs(line_index, level=0) if isinstance(net_mc.line.index, pd.MultiIndex) else net_mc.line.loc[[line_index]]
+                    first_row = line_rows.iloc[0]
+                    max_i_ka = optional_positive_rating(first_row.get("max_i_ka"), None)
+                    if max_i_ka is None:
+                        std_type = first_row.get("std_type")
+                        std_types = getattr(net_mc, "std_types", {})
+                        for element_type in ("sequence", "line"):
+                            type_data = std_types.get(element_type, {}).get(std_type, {}) if isinstance(std_types, dict) else {}
+                            max_i_ka = optional_positive_rating(type_data.get("max_i_ka"), None)
+                            if max_i_ka is not None:
+                                break
+                    df = optional_positive_rating(first_row.get("df"), 1.0)
+                    parallel = optional_positive_rating(first_row.get("parallel"), 1.0)
+                    if max_i_ka is None or df is None or parallel is None:
+                        return None
+                    return max(current_values) / (max_i_ka * df * parallel) * 100.0
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    return None
+
             line_results = []
             if hasattr(net_mc, "res_line") and not net_mc.res_line.empty:
                 if isinstance(net_mc.res_line.index, pd.MultiIndex):
@@ -608,11 +740,15 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         q_flow = float(q_from_grouped.at[line_idx])
                         if np.isnan(p_flow): p_flow = 0.0
                         if np.isnan(q_flow): q_flow = 0.0
-                        line_results.append({
+                        line_result = {
                             "id": f"LINE_{line_idx}",
                             "p_flow": p_flow,
                             "q_flow": q_flow
-                        })
+                        }
+                        loading_percent = multiconductor_line_loading(line_idx, p_flow, q_flow)
+                        if loading_percent is not None:
+                            line_result["loading_percent"] = loading_percent
+                        line_results.append(line_result)
                 else:
                     for idx, r_line in net_mc.line.iterrows():
                         name = r_line.get("name") or f"LINE_{idx}"
@@ -620,11 +756,15 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         q_from = float(net_mc.res_line.q_from_mvar.at[idx]) if 'q_from_mvar' in net_mc.res_line.columns else 0.0
                         if np.isnan(p_from): p_from = 0.0
                         if np.isnan(q_from): q_from = 0.0
-                        line_results.append({
+                        line_result = {
                             "id": name,
                             "p_flow": p_from,
                             "q_flow": q_from
-                        })
+                        }
+                        loading_percent = finite_result_value(net_mc.res_line, "loading_percent", idx)
+                        if loading_percent is not None:
+                            line_result["loading_percent"] = loading_percent
+                        line_results.append(line_result)
                         
             tf_results = []
             if hasattr(net_mc, "res_trafo") and not net_mc.res_trafo.empty:
@@ -640,11 +780,15 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                             q_flow = float(q_from_grouped.at[tf_idx]) if q_from_grouped is not None else 0.0
                             if np.isnan(p_flow): p_flow = 0.0
                             if np.isnan(q_flow): q_flow = 0.0
-                            tf_results.append({
+                            tf_result = {
                                 "id": f"XFMR_{tf_idx}",
                                 "p_flow": p_flow,
                                 "q_flow": q_flow
-                            })
+                            }
+                            loading_percent = max_finite_group_value(net_mc.res_trafo, "loading_percent", tf_idx)
+                            if loading_percent is not None:
+                                tf_result["loading_percent"] = loading_percent
+                            tf_results.append(tf_result)
                 else:
                     for idx, r_tf in net_mc.trafo.iterrows():
                         name = r_tf.get("name") or f"XFMR_{idx}"
@@ -652,11 +796,15 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         q_from = float(net_mc.res_trafo.q_hv_mvar.at[idx]) if 'q_hv_mvar' in net_mc.res_trafo.columns else 0.0
                         if np.isnan(p_from): p_from = 0.0
                         if np.isnan(q_from): q_from = 0.0
-                        tf_results.append({
+                        tf_result = {
                             "id": name,
                             "p_flow": p_from,
                             "q_flow": q_from
-                        })
+                        }
+                        loading_percent = finite_result_value(net_mc.res_trafo, "loading_percent", idx)
+                        if loading_percent is not None:
+                            tf_result["loading_percent"] = loading_percent
+                        tf_results.append(tf_result)
 
             losses_mw = 0.0
             if hasattr(net_mc, "res_line") and not net_mc.res_line.empty:
@@ -702,17 +850,25 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     q_from = float(net.res_line.q_from_mvar.at[idx])
                     if np.isnan(p_from): p_from = 0.0
                     if np.isnan(q_from): q_from = 0.0
-                    line_results.append({"id": name, "p_flow": p_from, "q_flow": q_from})
+                    line_result = {"id": name, "p_flow": p_from, "q_flow": q_from}
+                    loading_percent = finite_result_value(net.res_line, "loading_percent", idx)
+                    if loading_percent is not None:
+                        line_result["loading_percent"] = loading_percent
+                    line_results.append(line_result)
                     
             tf_results = []
             for idx, r_tf in net.transformer.iterrows():
                 name = r_tf.get("name")
                 if name:
-                    p_from = float(net.res_transformer.p_from_mw.at[idx])
-                    q_from = float(net.res_transformer.q_from_mvar.at[idx])
+                    p_from = float(net.res_transformer.p_hv_mw.at[idx])
+                    q_from = float(net.res_transformer.q_hv_mvar.at[idx])
                     if np.isnan(p_from): p_from = 0.0
                     if np.isnan(q_from): q_from = 0.0
-                    tf_results.append({"id": name, "p_flow": p_from, "q_flow": q_from})
+                    tf_result = {"id": name, "p_flow": p_from, "q_flow": q_from}
+                    loading_percent = finite_result_value(net.res_transformer, "loading_percent", idx)
+                    if loading_percent is not None:
+                        tf_result["loading_percent"] = loading_percent
+                    tf_results.append(tf_result)
                     
             results = {
                 "losses_mw": float(losses_mw),
@@ -748,21 +904,29 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             for idx, r_line in net.line.iterrows():
                 name = r_line.get("name")
                 if name:
-                    line_results.append({
+                    line_result = {
                         "id": name,
                         "p_flow": float(net.res_line.p_from_mw.at[idx]),
                         "q_flow": float(net.res_line.q_from_mvar.at[idx])
-                    })
+                    }
+                    loading_percent = finite_result_value(net.res_line, "loading_percent", idx)
+                    if loading_percent is not None:
+                        line_result["loading_percent"] = loading_percent
+                    line_results.append(line_result)
                     
             tf_results = []
             for idx, r_tf in net.transformer.iterrows():
                 name = r_tf.get("name")
                 if name:
-                    tf_results.append({
+                    tf_result = {
                         "id": name,
-                        "p_flow": float(net.res_transformer.p_from_mw.at[idx]),
-                        "q_flow": float(net.res_transformer.q_from_mvar.at[idx])
-                    })
+                        "p_flow": float(net.res_transformer.p_hv_mw.at[idx]),
+                        "q_flow": float(net.res_transformer.q_hv_mvar.at[idx])
+                    }
+                    loading_percent = finite_result_value(net.res_transformer, "loading_percent", idx)
+                    if loading_percent is not None:
+                        tf_result["loading_percent"] = loading_percent
+                    tf_results.append(tf_result)
                     
             results = {
                 "losses_mw": float(losses_mw),
@@ -917,28 +1081,44 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             })
             
         line_results = []
+        fallback_bus_by_id = {bus.get("id"): bus for bus in buses_list}
         for line in lines_list:
             lid = line.get("id")
             p_flow = 15.0 + (hash(lid) % 35)
             if loading_factor > 1.0:
                 p_flow *= loading_factor
             q_flow = p_flow * 0.22
-            line_results.append({
+            line_result = {
                 "id": lid,
                 "p_flow": float(p_flow),
                 "q_flow": float(q_flow)
-            })
+            }
+            max_i_ka = optional_positive_rating(line.get("max_i_ka"), 2.0)
+            df = optional_positive_rating(line.get("df"), 1.0)
+            parallel = optional_positive_rating(line.get("parallel"), 1.0)
+            from_bus = fallback_bus_by_id.get(line.get("from_bus"), {})
+            base_kv = optional_positive_rating(from_bus.get("base_kv"), None)
+            if max_i_ka is not None and df is not None and parallel is not None and base_kv is not None:
+                rating_mva = math.sqrt(3.0) * base_kv * max_i_ka * df * parallel
+                line_result["loading_percent"] = math.hypot(p_flow, q_flow) / rating_mva * 100.0
+            line_results.append(line_result)
             
         tf_results = []
         for tf in transformers_list:
             tid = tf.get("id")
             p_flow = 22.0 + (hash(tid) % 15)
             q_flow = p_flow * 0.25
-            tf_results.append({
+            tf_result = {
                 "id": tid,
                 "p_flow": float(p_flow),
                 "q_flow": float(q_flow)
-            })
+            }
+            sn_mva = optional_positive_rating(tf.get("sn_mva"), 100.0)
+            df = optional_positive_rating(tf.get("df"), 1.0)
+            parallel = optional_positive_rating(tf.get("parallel"), 1.0)
+            if sn_mva is not None and df is not None and parallel is not None:
+                tf_result["loading_percent"] = math.hypot(p_flow, q_flow) / (sn_mva * df * parallel) * 100.0
+            tf_results.append(tf_result)
             
         losses_mw = max(0.5, total_gen - total_load) if total_gen > total_load else (1.2 + len(lines_list) * 0.1)
         

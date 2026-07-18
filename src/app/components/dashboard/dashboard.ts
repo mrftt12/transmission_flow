@@ -38,10 +38,10 @@ import { Theme } from '../../services/theme';
           <div class="flex items-center gap-3 border-l border-app-border pl-4">
             <!-- Theme Toggle Button -->
             <button 
-              (click)="theme.toggleTheme()" 
-              class="p-2 hover:bg-app-surface-hover text-app-muted hover:text-app-text-bright rounded-lg transition-all cursor-pointer flex items-center justify-center"
-              [title]="theme.currentTheme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
-            >
+                  (click)="theme.toggleTheme()" 
+                  class="p-2 hover:bg-app-surface-hover text-app-muted hover:text-app-text-bright rounded-lg transition-all cursor-pointer flex items-center justify-center"
+                  [title]="theme.currentTheme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+                >
               <mat-icon class="text-[20px] w-5 h-5 flex items-center justify-center">
                 {{ theme.currentTheme() === 'dark' ? 'light_mode' : 'dark_mode' }}
               </mat-icon>
@@ -51,6 +51,13 @@ import { Theme } from '../../services/theme';
               <p class="text-xs text-app-text-bright font-medium">{{ authService.user()?.name || 'Engineer' }}</p>
               <p class="text-[9px] text-[#4f98a3] uppercase tracking-widest">{{ authService.user()?.role || 'Dispatcher' }}</p>
             </div>
+            <a
+              routerLink="/help/overview"
+              class="px-2.5 py-1.5 bg-app-surface-hover border border-app-border rounded-lg text-[10px] uppercase font-bold tracking-widest hover:text-[#4f98a3] transition-all"
+            >
+              Help
+            </a>
+
             <button 
               (click)="authService.logout()" 
               class="p-2 hover:bg-red-500/10 text-app-muted hover:text-red-400 rounded-lg transition-all cursor-pointer"

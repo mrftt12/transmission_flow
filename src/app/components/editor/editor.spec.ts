@@ -5,8 +5,9 @@ import { AuthService } from '../../services/auth.service';
 import { GridStateService } from '../../services/grid-state.service';
 import { ProjectService } from '../../services/project.service';
 import { Theme } from '../../services/theme';
-import type { Bus, Line, Project } from '../../models/grid.models';
+import type { Bus, Line, Project, SimulationResult, Transformer } from '../../models/grid.models';
 import { EditorComponent } from './editor';
+import { heatmapColor } from './heatmap.utils';
 
 const TEST_PROJECT: Project = {
   id: 'GRID_1',
@@ -48,6 +49,7 @@ function makeProject(
   name: string,
   buses: Bus[],
   lines: Line[] = [],
+  transformers: Transformer[] = [],
 ): Project {
   return {
     id,
@@ -60,7 +62,7 @@ function makeProject(
       generators: [],
       loads: [],
       lines,
-      transformers: [],
+      transformers,
     },
   };
 }
@@ -132,6 +134,57 @@ describe('EditorComponent SLD rendering', () => {
     return fixture;
   }
 
+  function solvedResults(): SimulationResult {
+    return {
+      losses_mw: 1.2,
+      residual: 0.00001,
+      busResults: [
+        { id: 'BUS_A', v_mag: 0.99, v_ang: -2, vm_a: 0.94, vm_b: 1, vm_c: 1.02 },
+        { id: 'BUS_B', v_mag: 1.06, v_ang: 1 },
+      ],
+      lineResults: [{ id: 'LINE_1', p_flow: 36, q_flow: 8, loading_percent: 84 }],
+      transformerResults: [{ id: 'TF_1', p_flow: 28, q_flow: 6, loading_percent: 106 }],
+    };
+  }
+
+  function renderSolvedProject(): ReturnType<typeof renderProject> {
+    const buses = makeBuses(2, index => index === 0 ? 4.16 : 12.47).map((bus, index) => ({
+      ...bus,
+      id: index === 0 ? 'BUS_A' : 'BUS_B',
+    }));
+    const line: Line = {
+      id: 'LINE_1',
+      from_bus: 'BUS_A',
+      to_bus: 'BUS_B',
+      name: 'Solved line',
+      r_pu: 0.01,
+      x_pu: 0.03,
+      length_km: 1,
+    };
+    const transformer: Transformer = {
+      id: 'TF_1',
+      from_bus: 'BUS_A',
+      to_bus: 'BUS_B',
+      name: 'Solved transformer',
+      r_pu: 0.01,
+      x_pu: 0.04,
+      tap: 1,
+    };
+    const project = makeProject('IEEE123_HEATMAP', 'IEEE 123 Heatmap', buses, [line], [transformer]);
+    project.data.loads = [{
+      id: 'LOAD_1',
+      bus_id: 'BUS_B',
+      name: 'Solved load',
+      p_mw: 18,
+      q_mvar: 4,
+    }];
+    gridState.setActiveProject(project);
+    gridState.applySimulationResults(solvedResults());
+    const fixture = TestBed.createComponent(EditorComponent);
+    fixture.detectChanges();
+    return fixture;
+  }
+
   it('shows SLD labels by default', () => {
     const fixture = renderProject();
 
@@ -142,6 +195,116 @@ describe('EditorComponent SLD rendering', () => {
     expect(content.querySelectorAll('text').length).toBeGreaterThan(0);
     expect(toggle.textContent).toContain('Hide Labels');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps heatmap controls hidden until a simulation result exists', () => {
+    const fixture = renderProject();
+
+    expect(fixture.nativeElement.querySelector('#heatmap-selector-hud')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#heatmap-legend')).toBeNull();
+  });
+
+  it('enables available modes, renders the matching legend, and restores normal colors on Off', () => {
+    const fixture = renderSolvedProject();
+    const root = fixture.nativeElement as HTMLElement;
+    const lineButton = root.querySelector('#heatmap-mode-line') as HTMLButtonElement;
+    const transformerButton = root.querySelector('#heatmap-mode-transformer') as HTMLButtonElement;
+    const voltageButton = root.querySelector('#heatmap-mode-voltage') as HTMLButtonElement;
+    const offButton = root.querySelector('#heatmap-mode-off') as HTMLButtonElement;
+
+    expect(lineButton.disabled).toBe(false);
+    expect(transformerButton.disabled).toBe(false);
+    expect(voltageButton.disabled).toBe(false);
+    expect(root.querySelector('#heatmap-legend')).toBeNull();
+    expect(root.querySelector('#voltage-class-legend')).not.toBeNull();
+
+    lineButton.click();
+    fixture.detectChanges();
+    const line = root.querySelector('[data-line-id="LINE_1"] [data-line-conductor]') as SVGPolylineElement;
+    expect(line.getAttribute('stroke')).toBe(heatmapColor('line', 84));
+    expect(line.getAttribute('data-heatmap-value')).toBe('84');
+    expect(root.querySelector('#heatmap-legend')?.textContent).toContain('LINE THERMAL LOADING');
+    expect(root.querySelector('#heatmap-legend')?.textContent).toContain('% rating');
+    expect(root.querySelector('[data-heatmap-legend-heading]')?.classList.contains('truncate')).toBe(false);
+    expect(Number(root.querySelector('[data-load-id="LOAD_1"]')?.getAttribute('opacity'))).toBeLessThan(0.5);
+    expect(Number(root.querySelector('[data-voltage-annotation]')?.getAttribute('opacity'))).toBeLessThan(1);
+    expect(root.querySelector('#voltage-class-legend')).toBeNull();
+
+    transformerButton.click();
+    fixture.detectChanges();
+    const transformer = root.querySelector('[data-transformer-id="TF_1"]') as SVGGElement;
+    const transformerConnector = transformer.querySelector('[data-transformer-connector]') as SVGLineElement;
+    const transformerGlyphs = Array.from(transformer.querySelectorAll('[data-transformer-glyph]')) as SVGCircleElement[];
+    const transformerHalo = transformer.querySelector('[data-transformer-heatmap-halo]') as SVGCircleElement;
+    const flowTelemetry = root.querySelector('[data-flow-telemetry]') as SVGTextElement;
+    expect(transformer.getAttribute('data-heatmap-color')).toBe(heatmapColor('transformer', 106));
+    expect(Number(transformerConnector.getAttribute('stroke-width'))).toBeGreaterThanOrEqual(3);
+    expect(transformerGlyphs.every(glyph => Number(glyph.getAttribute('stroke-width')) >= 3)).toBe(true);
+    expect(transformerHalo.getAttribute('stroke')).toBe(heatmapColor('transformer', 106));
+    expect(Number(flowTelemetry.getAttribute('opacity'))).toBeLessThan(0.5);
+    expect(root.querySelector('#heatmap-legend')?.textContent).toContain('TRANSFORMER LOADING');
+
+    voltageButton.click();
+    fixture.detectChanges();
+    const bus = root.querySelector('[data-bus-id="BUS_A"] [data-bus-symbol]') as SVGElement;
+    expect(bus.getAttribute('fill')).toBe(heatmapColor('voltage', 0.94));
+    expect(Number(bus.getAttribute('stroke-width'))).toBeGreaterThanOrEqual(1.5);
+    expect(bus.getAttribute('data-bus-heatmap-emphasis')).toBe('true');
+    expect(bus.getAttribute('style')).toContain('drop-shadow');
+    expect(root.querySelector('#heatmap-legend')?.textContent).toContain('BUS VOLTAGE');
+
+    fixture.componentInstance.selectedId.set('LOAD_1');
+    fixture.detectChanges();
+    expect(root.querySelector('[data-load-id="LOAD_1"]')?.getAttribute('opacity')).toBe('1');
+    fixture.componentInstance.selectedId.set(null);
+
+    offButton.click();
+    fixture.detectChanges();
+    expect(root.querySelector('#heatmap-legend')).toBeNull();
+    expect(root.querySelector('#voltage-class-legend')).not.toBeNull();
+    expect(line.getAttribute('stroke')).not.toBe(heatmapColor('line', 84));
+    expect(transformer.querySelector('[data-transformer-heatmap-halo]')).toBeNull();
+    expect(transformerConnector.getAttribute('stroke-width')).toBe('1.5');
+    expect(flowTelemetry.getAttribute('opacity')).toBe('1');
+    expect(root.querySelector('[data-load-id="LOAD_1"]')?.getAttribute('opacity')).toBe('1');
+    expect(root.querySelector('[data-voltage-annotation]')?.getAttribute('opacity')).toBe('1');
+    expect(bus.getAttribute('data-bus-heatmap-emphasis')).toBeNull();
+  });
+
+  it('keeps the selected heatmap when switching to Map and resets it on project change', () => {
+    const fixture = renderSolvedProject();
+    const root = fixture.nativeElement as HTMLElement;
+
+    fixture.componentInstance.setHeatmapMode('line');
+    fixture.componentInstance.viewMode.set('map');
+    fixture.detectChanges();
+
+    const spatialView = root.querySelector('app-spatial-view') as HTMLElement;
+    expect(spatialView.getAttribute('data-heatmap-mode')).toBe('line');
+    expect(root.querySelector('#heatmap-legend')?.textContent).toContain('LINE THERMAL LOADING');
+
+    gridState.setActiveProject(TEST_PROJECT);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.heatmapMode()).toBe('off');
+    expect(root.querySelector('#heatmap-selector-hud')).toBeNull();
+  });
+
+  it('disables loading modes whose current result has no finite loading values', () => {
+    const buses = makeBuses(2).map((bus, index) => ({ ...bus, id: index === 0 ? 'BUS_A' : 'BUS_B' }));
+    gridState.setActiveProject(makeProject('PARTIAL', 'Partial Result', buses));
+    gridState.applySimulationResults({
+      losses_mw: 0,
+      residual: 0,
+      busResults: [{ id: 'BUS_A', v_mag: 1, v_ang: 0 }],
+      lineResults: [{ id: 'UNKNOWN', p_flow: 0, q_flow: 0, loading_percent: Number.NaN }],
+    });
+    const fixture = TestBed.createComponent(EditorComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect((root.querySelector('#heatmap-mode-voltage') as HTMLButtonElement).disabled).toBe(false);
+    expect((root.querySelector('#heatmap-mode-line') as HTMLButtonElement).disabled).toBe(true);
+    expect((root.querySelector('#heatmap-mode-transformer') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('hides and restores every SLD canvas label', () => {

@@ -144,13 +144,38 @@ export class GridStateService {
               va_c: result.va_c,
               imbalance_percent: result.imbalance_percent,
             }
-          : bus;
+          : {
+              ...bus,
+              v_mag: undefined,
+              v_ang: undefined,
+              sc_ka: undefined,
+              sc_mva: undefined,
+              vm_a: undefined,
+              vm_b: undefined,
+              vm_c: undefined,
+              va_a: undefined,
+              va_b: undefined,
+              va_c: undefined,
+              imbalance_percent: undefined,
+            };
       }),
       lines: topology.lines.map(line => {
         const result = lineResults.get(line.id);
         return result
-          ? { ...line, solved_p_flow: result.p_flow, solved_q_flow: result.q_flow }
-          : line;
+          ? {
+              ...line,
+              solved_p_flow: result.p_flow,
+              solved_q_flow: result.q_flow,
+              solved_loading_percent: Number.isFinite(result.loading_percent)
+                ? result.loading_percent
+                : undefined,
+            }
+          : {
+              ...line,
+              solved_p_flow: undefined,
+              solved_q_flow: undefined,
+              solved_loading_percent: undefined,
+            };
       }),
       transformers: topology.transformers.map(transformer => {
         const result = transformerResults.get(transformer.id);
@@ -159,8 +184,16 @@ export class GridStateService {
               ...transformer,
               solved_p_flow: result.p_flow,
               solved_q_flow: result.q_flow,
+              solved_loading_percent: Number.isFinite(result.loading_percent)
+                ? result.loading_percent
+                : undefined,
             }
-          : transformer;
+          : {
+              ...transformer,
+              solved_p_flow: undefined,
+              solved_q_flow: undefined,
+              solved_loading_percent: undefined,
+            };
       }),
     }));
 
