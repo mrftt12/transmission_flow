@@ -382,6 +382,58 @@ describe('EditorComponent SLD rendering', () => {
     expect(legend.querySelectorAll('[data-voltage-class]')).toHaveLength(2);
   });
 
+  it('renders lower-kV SLD bus bars and lines thinner without shrinking hit targets', () => {
+    const buses = makeBuses(4, index => index < 2 ? 4.16 : 12.47).map((bus, index) => ({
+      ...bus,
+      id: ['BUS_A', 'BUS_B', 'BUS_C', 'BUS_D'][index],
+    }));
+    const lines: Line[] = [
+      { ...makeLine('LINE_LOW'), from_bus: 'BUS_A', to_bus: 'BUS_B' },
+      { ...makeLine('LINE_HIGH'), from_bus: 'BUS_C', to_bus: 'BUS_D' },
+    ];
+    const fixture = renderProject(makeProject('BAR_THICKNESS', 'Bar thickness', buses, lines));
+    const root = fixture.nativeElement as HTMLElement;
+    const lowBus = root.querySelector('[data-bus-id="BUS_A"] [data-bus-geometry]') as SVGRectElement;
+    const highBus = root.querySelector('[data-bus-id="BUS_C"] [data-bus-geometry]') as SVGRectElement;
+    const lowLine = root.querySelector('[data-line-id="LINE_LOW"] [data-line-conductor]') as SVGPolylineElement;
+    const highLine = root.querySelector('[data-line-id="LINE_HIGH"] [data-line-conductor]') as SVGPolylineElement;
+    const lineHitTargets = root.querySelectorAll('[data-line-id] polyline[stroke="transparent"]');
+    const busHitTargets = root.querySelectorAll('[data-bus-id] rect[fill="transparent"]');
+
+    expect(Number(lowBus.getAttribute('height'))).toBeLessThan(Number(highBus.getAttribute('height')));
+    expect(Number(lowLine.getAttribute('stroke-width'))).toBeLessThan(Number(highLine.getAttribute('stroke-width')));
+    expect(lowBus.getAttribute('data-nominal-kv')).toBe('4.16');
+    expect(highBus.getAttribute('data-nominal-kv')).toBe('12.47');
+    expect(Array.from(lineHitTargets).map(target => target.getAttribute('stroke-width')))
+      .toEqual(['12', '12']);
+    expect(Array.from(busHitTargets).map(target => target.getAttribute('width')))
+      .toEqual(['60', '60', '60', '60']);
+
+    fixture.componentInstance.selectedId.set('LINE_LOW');
+    fixture.componentInstance.selectedType.set('line');
+    fixture.detectChanges();
+    const lowLineOutlineWidth = root.querySelector(
+      '[data-line-id="LINE_LOW"] [data-selection-outline]',
+    )?.getAttribute('stroke-width');
+    fixture.componentInstance.selectedId.set('LINE_HIGH');
+    fixture.detectChanges();
+    expect(lowLineOutlineWidth).toBe('7');
+    expect(root.querySelector('[data-line-id="LINE_HIGH"] [data-selection-outline]')
+      ?.getAttribute('stroke-width')).toBe(lowLineOutlineWidth);
+
+    fixture.componentInstance.selectedId.set('BUS_A');
+    fixture.componentInstance.selectedType.set('bus');
+    fixture.detectChanges();
+    const lowBusOutlineHeight = root.querySelector(
+      '[data-bus-id="BUS_A"] [data-selection-outline]',
+    )?.getAttribute('height');
+    fixture.componentInstance.selectedId.set('BUS_C');
+    fixture.detectChanges();
+    expect(lowBusOutlineHeight).toBe('12');
+    expect(root.querySelector('[data-bus-id="BUS_C"] [data-selection-outline]')
+      ?.getAttribute('height')).toBe(lowBusOutlineHeight);
+  });
+
   it('colors routed IEEE DataPORT Meshed spheres and lines by voltage class', () => {
     const buses = makeBuses(51, index => index < 49 ? 0.4 : 22).map(bus => ({
       ...bus,
@@ -457,6 +509,66 @@ describe('EditorComponent SLD rendering', () => {
     expect(highLine.getAttribute('stroke')).toBe(highBus.getAttribute('fill'));
   });
 
+  it('renders routed lower-kV SLD spheres and lines smaller than higher-kV peers', () => {
+    const buses = makeBuses(51, index => index < 49 ? 0.4 : 22).map(bus => ({
+      ...bus,
+      lat: bus.y,
+      lng: bus.x,
+    }));
+    const lines: Line[] = [
+      {
+        ...makeLine('LINE_LOW'),
+        from_bus: 'BUS_1',
+        to_bus: 'BUS_2',
+        coordinates: [
+          { lat: buses[0].lat!, lng: buses[0].lng! },
+          { lat: 100, lng: 115 },
+          { lat: buses[1].lat!, lng: buses[1].lng! },
+        ],
+      },
+      {
+        ...makeLine('LINE_HIGH'),
+        from_bus: 'BUS_50',
+        to_bus: 'BUS_51',
+        coordinates: [
+          { lat: buses[49].lat!, lng: buses[49].lng! },
+          { lat: 350, lng: 395 },
+          { lat: buses[50].lat!, lng: buses[50].lng! },
+        ],
+      },
+    ];
+    const fixture = renderProject(makeProject(
+      'IEEE_DATAPORT_THICKNESS',
+      'Ieee Dataport Thickness',
+      buses,
+      lines,
+    ));
+    const root = fixture.nativeElement as HTMLElement;
+    const lowBus = root.querySelector('[data-bus-id="BUS_1"] [data-bus-geometry]') as SVGCircleElement;
+    const highBus = root.querySelector('[data-bus-id="BUS_50"] [data-bus-geometry]') as SVGCircleElement;
+    const lowLine = root.querySelector('[data-line-id="LINE_LOW"] [data-line-conductor]') as SVGPolylineElement;
+    const highLine = root.querySelector('[data-line-id="LINE_HIGH"] [data-line-conductor]') as SVGPolylineElement;
+
+    expect(Number(lowBus.getAttribute('r'))).toBeLessThan(Number(highBus.getAttribute('r')));
+    expect(Number(lowLine.getAttribute('stroke-width'))).toBeLessThan(Number(highLine.getAttribute('stroke-width')));
+    expect(lowLine.getAttribute('data-line-routed')).toBe('true');
+    expect(highLine.getAttribute('data-line-routed')).toBe('true');
+    expect(Number(lowBus.closest('[data-bus-symbol]')?.getAttribute('data-voltage-scale')))
+      .toBeLessThan(Number(highBus.closest('[data-bus-symbol]')?.getAttribute('data-voltage-scale')));
+
+    fixture.componentInstance.selectedId.set('BUS_1');
+    fixture.componentInstance.selectedType.set('bus');
+    fixture.detectChanges();
+    const lowOutlineRadius = root.querySelector(
+      '[data-bus-id="BUS_1"] [data-selection-outline]',
+    )?.getAttribute('r');
+    fixture.componentInstance.selectedId.set('BUS_50');
+    fixture.detectChanges();
+    expect(lowOutlineRadius).toBe('9');
+    expect(root.querySelector('[data-bus-id="BUS_50"] [data-selection-outline]')
+      ?.getAttribute('r')).toBe(lowOutlineRadius);
+  });
+
   it('keeps multi-voltage non-three-phase networks neutral and omits the legend', () => {
     const buses = makeBuses(4, index => index < 2 ? 4.16 : 12.47);
     const lines: Line[] = [{
@@ -524,8 +636,12 @@ describe('EditorComponent SLD rendering', () => {
     fixture.componentInstance.selectedId.set('LINE_BENT');
     fixture.componentInstance.selectedType.set('line');
     fixture.detectChanges();
-    expect(conductor.getAttribute('stroke-width')).toBe('4');
+    const selectionOutline = fixture.nativeElement.querySelector(
+      '[data-line-id="LINE_BENT"] [data-selection-outline]',
+    ) as SVGPolylineElement;
+    expect(conductor.getAttribute('stroke-width')).toBe('2');
     expect(conductor.getAttribute('opacity')).toBe('1');
+    expect(selectionOutline.getAttribute('stroke-width')).toBe('7');
   });
 
   it('orients reversed stored coordinates from the from bus to the to bus', () => {

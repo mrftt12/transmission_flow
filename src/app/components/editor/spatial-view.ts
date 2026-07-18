@@ -6,6 +6,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GridStateService } from '../../services/grid-state.service';
 import type { Project } from '../../models/grid.models';
 import { finiteMetric, heatmapColor, type HeatmapMode, worstVoltageMetric } from './heatmap.utils';
+import {
+  MAX_VOLTAGE_THICKNESS_SCALE,
+  MIN_VOLTAGE_THICKNESS_SCALE,
+  NEUTRAL_VOLTAGE_THICKNESS_SCALE,
+  createVoltageThicknessDomain,
+  voltageThicknessScale,
+} from './voltage-thickness.utils';
 
 interface InfrastructureAsset {
   id: string;
@@ -14,6 +21,20 @@ interface InfrastructureAsset {
   subtype: string;
   coordinates: { lat: number; lng: number }[];
   heatmapValue?: number;
+  nominalKv?: number;
+  voltageScale?: number;
+  mapGeometryScale?: number;
+}
+
+interface BatchedLineDrawMetadata {
+  id: string;
+  nominalKv: number | null;
+  voltageScale: number;
+  mapGeometryScale: number;
+  visualHalfWidth: number;
+  conductorSpacing: number;
+  hitConductorSpacing: number;
+  color: string;
 }
 
 interface ConductorPulse {
@@ -24,6 +45,10 @@ interface ConductorPulse {
 }
 
 const DETAILED_LINE_SEGMENT_LIMIT = 250;
+const MAP_MIN_VOLTAGE_GEOMETRY_SCALE = 0.18;
+const MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE = 1;
+const MAP_MAX_VOLTAGE_GEOMETRY_SCALE = 1.15;
+const MAP_MIN_OFF_MODE_LUMINANCE = 0.38;
 
 interface StreetViewPanoramaInstance {
   addListener(event: string, callback: () => void): void;
@@ -426,6 +451,10 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       return project;
     }
   });
+
+  private voltageThicknessDomain = computed(() => createVoltageThicknessDomain(
+    this.normalizedProject()?.data?.buses.map(bus => bus.base_kv) ?? [],
+  ));
 
   constructor() {
     effect(() => {
@@ -1094,7 +1123,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
   private getAssets(): InfrastructureAsset[] {
     const project = this.normalizedProject();
-    if (!project) return ORANGE_ASSETS;
+    if (!project) {
+      return ORANGE_ASSETS.map(asset => this.withVoltageMetadata(asset, null));
+    }
 
     if (project.id === 'WEST_COAST_GRID') {
       let busIndex = 0;
@@ -1104,23 +1135,32 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         if (asset.class === 'substation' && project.data.buses.length > 0) {
           const bus = project.data.buses[busIndex % project.data.buses.length];
           busIndex += 1;
-          return { ...asset, heatmapValue: worstVoltageMetric(bus) ?? undefined };
+          return this.withVoltageMetadata(
+            { ...asset, heatmapValue: worstVoltageMetric(bus) ?? undefined },
+            bus.base_kv,
+          );
         }
         if ((asset.class === 'power_line' || asset.class === 'cable') && project.data.lines.length > 0) {
           const line = project.data.lines[lineIndex % project.data.lines.length];
           lineIndex += 1;
-          return { ...asset, id: line.id, heatmapValue: finiteMetric(line.solved_loading_percent) ?? undefined };
+          return this.withVoltageMetadata(
+            { ...asset, id: line.id, heatmapValue: finiteMetric(line.solved_loading_percent) ?? undefined },
+            this.getLineNominalKv(line.from_bus, line.to_bus, project),
+          );
         }
         if (asset.class === 'transformer' && project.data.transformers.length > 0) {
           const transformer = project.data.transformers[transformerIndex % project.data.transformers.length];
           transformerIndex += 1;
-          return {
-            ...asset,
-            id: transformer.id,
-            heatmapValue: finiteMetric(transformer.solved_loading_percent) ?? undefined,
-          };
+          return this.withVoltageMetadata(
+            {
+              ...asset,
+              id: transformer.id,
+              heatmapValue: finiteMetric(transformer.solved_loading_percent) ?? undefined,
+            },
+            null,
+          );
         }
-        return { ...asset };
+        return this.withVoltageMetadata({ ...asset }, null);
       });
     }
 
@@ -1133,29 +1173,42 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const transformers = project.data.transformers || [];
 
     // 1. Group buses by substation or create substation for unique names
-    const substationsMap = new Map<string, { lat: number; lng: number; voltageValues: number[] }>();
+    const substationsMap = new Map<string, {
+      lat: number;
+      lng: number;
+      heatmapValues: number[];
+      nominalKvValues: number[];
+    }>();
     buses.forEach(bus => {
       if (bus && bus.lat !== undefined && bus.lat !== null && bus.lng !== undefined && bus.lng !== null) {
         const name = bus.substation_name || bus.name;
-        const entry = substationsMap.get(name) ?? { lat: bus.lat, lng: bus.lng, voltageValues: [] };
+        const entry = substationsMap.get(name) ?? {
+          lat: bus.lat,
+          lng: bus.lng,
+          heatmapValues: [],
+          nominalKvValues: [],
+        };
         const voltage = worstVoltageMetric(bus);
-        if (voltage !== null) entry.voltageValues.push(voltage);
+        if (voltage !== null) entry.heatmapValues.push(voltage);
+        if (Number.isFinite(bus.base_kv) && bus.base_kv > 0) {
+          entry.nominalKvValues.push(bus.base_kv);
+        }
         substationsMap.set(name, entry);
       }
     });
 
     substationsMap.forEach((coords, name) => {
-      assets.push({
+      assets.push(this.withVoltageMetadata({
         id: `SUB_${name.replace(/\s+/g, '_')}`,
         name: `${name} Substation`,
         class: 'substation',
         subtype: 'transmission',
         coordinates: [{ lat: coords.lat, lng: coords.lng }],
-        heatmapValue: coords.voltageValues.reduce<number | undefined>((worst, value) => {
+        heatmapValue: coords.heatmapValues.reduce<number | undefined>((worst, value) => {
           if (worst === undefined) return value;
           return Math.abs(value - 1) > Math.abs(worst - 1) ? value : worst;
         }, undefined),
-      });
+      }, coords.nominalKvValues.length > 0 ? Math.max(...coords.nominalKvValues) : null));
     });
 
     // 2. Add Generators
@@ -1189,14 +1242,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         }
         
         if (coords && coords.length >= 2) {
-          assets.push({
+          assets.push(this.withVoltageMetadata({
             id: line.id,
             name: line.name,
             class: 'power_line',
             subtype: 'power',
             coordinates: coords,
             heatmapValue: finiteMetric(line.solved_loading_percent) ?? undefined,
-          });
+          }, this.getLineNominalKv(line.from_bus, line.to_bus, project)));
         }
       }
     });
@@ -1229,6 +1282,60 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     });
 
     return assets;
+  }
+
+  private withVoltageMetadata(
+    asset: InfrastructureAsset,
+    nominalKv: number | null | undefined,
+  ): InfrastructureAsset {
+    const resolvedNominalKv = typeof nominalKv === 'number' && Number.isFinite(nominalKv) && nominalKv > 0
+      ? nominalKv
+      : undefined;
+    const voltageScale = voltageThicknessScale(resolvedNominalKv, this.voltageThicknessDomain());
+    return {
+      ...asset,
+      nominalKv: resolvedNominalKv,
+      voltageScale,
+      mapGeometryScale: this.toMapGeometryScale(voltageScale),
+    };
+  }
+
+  private getLineNominalKv(fromBusId: string, toBusId: string, project: Project): number | null {
+    const buses = project.data.buses;
+    const fromBaseKv = buses.find(bus => bus.id === fromBusId)?.base_kv;
+    if (typeof fromBaseKv === 'number' && Number.isFinite(fromBaseKv) && fromBaseKv > 0) {
+      return fromBaseKv;
+    }
+    const toBaseKv = buses.find(bus => bus.id === toBusId)?.base_kv;
+    return typeof toBaseKv === 'number' && Number.isFinite(toBaseKv) && toBaseKv > 0
+      ? toBaseKv
+      : null;
+  }
+
+  private assetVoltageScale(asset: InfrastructureAsset): number {
+    return asset.voltageScale ?? NEUTRAL_VOLTAGE_THICKNESS_SCALE;
+  }
+
+  private assetMapGeometryScale(asset: InfrastructureAsset): number {
+    return asset.mapGeometryScale ?? MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE;
+  }
+
+  private toMapGeometryScale(voltageScale: number): number {
+    if (!Number.isFinite(voltageScale)) return MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE;
+    if (voltageScale < NEUTRAL_VOLTAGE_THICKNESS_SCALE) {
+      const interpolation = Math.max(0, Math.min(1,
+        (voltageScale - MIN_VOLTAGE_THICKNESS_SCALE) /
+        (NEUTRAL_VOLTAGE_THICKNESS_SCALE - MIN_VOLTAGE_THICKNESS_SCALE),
+      ));
+      return MAP_MIN_VOLTAGE_GEOMETRY_SCALE + interpolation *
+        (MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE - MAP_MIN_VOLTAGE_GEOMETRY_SCALE);
+    }
+    const interpolation = Math.max(0, Math.min(1,
+      (voltageScale - NEUTRAL_VOLTAGE_THICKNESS_SCALE) /
+      (MAX_VOLTAGE_THICKNESS_SCALE - NEUTRAL_VOLTAGE_THICKNESS_SCALE),
+    ));
+    return MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE + interpolation *
+      (MAP_MAX_VOLTAGE_GEOMETRY_SCALE - MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE);
   }
 
   private rebuildModel() {
@@ -1328,7 +1435,11 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       } else if (asset.class === 'substation') {
         // Industrial transformer substation
         primaryMesh = this.createSubstation3D();
+        primaryMesh.scale.setScalar(this.assetMapGeometryScale(asset));
         group.add(primaryMesh);
+        const hitTarget = this.createSubstationHitTarget3D(asset);
+        group.add(hitTarget);
+        this.hoverableMeshesMap.set(hitTarget, asset);
       } else if (asset.class === 'transformer') {
         // Power transformer block
         primaryMesh = this.createTransformer3D();
@@ -1340,21 +1451,29 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       }
 
       if (primaryMesh) {
+        group.userData['nominalKv'] = asset.nominalKv ?? null;
+        group.userData['voltageScale'] = this.assetVoltageScale(asset);
+        group.userData['mapGeometryScale'] = this.assetMapGeometryScale(asset);
+        primaryMesh.userData['nominalKv'] = asset.nominalKv ?? null;
+        primaryMesh.userData['voltageScale'] = this.assetVoltageScale(asset);
+        primaryMesh.userData['mapGeometryScale'] = this.assetMapGeometryScale(asset);
         this.applyAssetHeatmapStyle(primaryMesh, asset);
         // Register primary mesh and its recursive children for hover checks
-        primaryMesh.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            this.hoverableMeshesMap.set(child, asset);
-          }
-        });
+        if (asset.class !== 'substation') {
+          primaryMesh.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              this.hoverableMeshesMap.set(child, asset);
+            }
+          });
+        }
         this.contentGroup.add(group);
       }
     });
 
     this.createBatchedMetricMarkers(assets);
 
-    // Conductors and cables use a detailed renderer for small grids and a
-    // single batched draw call for large imported networks.
+    // Conductors and cables use a detailed renderer for small grids and two
+    // fixed batched meshes for large imports: visible ribbons plus hit targets.
     const lineAssets = assets.filter(a => a.class === 'power_line' || a.class === 'cable');
     const lineSegmentCount = lineAssets.reduce(
       (count, line) => count + Math.max(0, line.coordinates.length - 1),
@@ -1419,7 +1538,19 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
   private lineRenderColor(line: InfrastructureAsset): string {
     const mode = this.heatmapMode();
-    if (mode === 'off') return '#39FF14';
+    if (mode === 'off') {
+      const color = new THREE.Color('#39FF14');
+      const mapScale = this.assetMapGeometryScale(line);
+      if (mapScale < MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE) {
+        const interpolation = Math.max(0, Math.min(1,
+          (mapScale - MAP_MIN_VOLTAGE_GEOMETRY_SCALE) /
+          (MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE - MAP_MIN_VOLTAGE_GEOMETRY_SCALE),
+        ));
+        color.multiplyScalar(MAP_MIN_OFF_MODE_LUMINANCE +
+          interpolation * (1 - MAP_MIN_OFF_MODE_LUMINANCE));
+      }
+      return `#${color.getHexString()}`;
+    }
     if (mode !== 'line') return '#23363A';
     return this.assetHeatmapColor(line) ?? '#334047';
   }
@@ -1703,6 +1834,24 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     return substation;
   }
 
+  private createSubstationHitTarget3D(asset: InfrastructureAsset): THREE.Mesh {
+    const geometry = new THREE.BoxGeometry(24, 12, 24);
+    const material = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+    });
+    const hitTarget = new THREE.Mesh(geometry, material);
+    hitTarget.name = `substation-hit-target-${asset.id}`;
+    hitTarget.position.y = 6;
+    hitTarget.userData['nominalKv'] = asset.nominalKv ?? null;
+    hitTarget.userData['voltageScale'] = this.assetVoltageScale(asset);
+    hitTarget.userData['mapGeometryScale'] = this.assetMapGeometryScale(asset);
+    hitTarget.userData['renderLayer'] = 'hit';
+    return hitTarget;
+  }
+
   private createTransformer3D(): THREE.Group {
     const xfmr = new THREE.Group();
 
@@ -1795,13 +1944,35 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private createBatchedPowerLines3D(lines: InfrastructureAsset[]) {
     const positions: number[] = [];
     const colors: number[] = [];
-    const segmentAssets: InfrastructureAsset[] = [];
+    const hitPositions: number[] = [];
+    const triangleAssets: InfrastructureAsset[] = [];
+    const triangleAssetIndices: number[] = [];
+    const drawMetadata: BatchedLineDrawMetadata[] = [];
     const isRegionalGrid = this.normalizedProject()?.id !== 'WEST_COAST_GRID';
+    const scaleFactor = isRegionalGrid ? 140 : 8;
 
-    lines.forEach(line => {
+    lines.forEach((line, assetIndex) => {
       const height = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
       const conductorCount = line.class === 'power_line' ? 3 : 1;
-      const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isRegionalGrid ? 10 : 1.5);
+      const mapGeometryScale = this.assetMapGeometryScale(line);
+      const hitConductorSpacing = (line.class === 'power_line' ? 4.5 : 0) *
+        (isRegionalGrid ? 10 : 1.5);
+      const conductorSpacing = hitConductorSpacing * mapGeometryScale;
+      const baseCoreRadius = (line.class === 'power_line' ? 0.22 : 0.12) * scaleFactor;
+      const visualHalfWidth = baseCoreRadius * mapGeometryScale;
+      const hitHalfWidth = (line.class === 'power_line' ? 0.65 : 0.35) * scaleFactor;
+      const renderColor = this.lineRenderColor(line);
+      const color = new THREE.Color(renderColor);
+      drawMetadata.push({
+        id: line.id,
+        nominalKv: line.nominalKv ?? null,
+        voltageScale: this.assetVoltageScale(line),
+        mapGeometryScale,
+        visualHalfWidth,
+        conductorSpacing,
+        hitConductorSpacing,
+        color: renderColor,
+      });
 
       for (let index = 0; index < line.coordinates.length - 1; index++) {
         const start = this.latLngToMeters(line.coordinates[index].lat, line.coordinates[index].lng);
@@ -1815,13 +1986,29 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           const offset = conductorCount === 3 ? (conductor - 1) * conductorSpacing : 0;
           const startPoint = p1.clone().addScaledVector(perpendicular, offset);
           const endPoint = p2.clone().addScaledVector(perpendicular, offset);
-          positions.push(
-            startPoint.x, startPoint.y, startPoint.z,
-            endPoint.x, endPoint.y, endPoint.z,
+          const hitOffset = conductorCount === 3 ? (conductor - 1) * hitConductorSpacing : 0;
+          const hitStartPoint = p1.clone().addScaledVector(perpendicular, hitOffset);
+          const hitEndPoint = p2.clone().addScaledVector(perpendicular, hitOffset);
+          this.appendBatchedLineQuad(
+            positions,
+            colors,
+            startPoint,
+            endPoint,
+            perpendicular,
+            visualHalfWidth,
+            color,
           );
-          const color = new THREE.Color(this.lineRenderColor(line));
-          colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
-          segmentAssets.push(line);
+          this.appendBatchedLineQuad(
+            hitPositions,
+            null,
+            hitStartPoint,
+            hitEndPoint,
+            perpendicular,
+            hitHalfWidth,
+            color,
+          );
+          triangleAssets.push(line, line);
+          triangleAssetIndices.push(assetIndex, assetIndex);
         }
       }
     });
@@ -1831,17 +2018,59 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const material = new THREE.LineBasicMaterial({
+    const material = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.85,
+      opacity: this.heatmapMode() === 'off' ? 0.68 : 0.85,
+      side: THREE.DoubleSide,
     });
-    const lineSegments = new THREE.LineSegments(geometry, material);
-    lineSegments.name = 'batched-grid-conductors';
-    lineSegments.userData['segmentAssets'] = segmentAssets;
-    lineSegments.userData['heatmapMode'] = this.heatmapMode();
-    lineSegments.frustumCulled = false;
-    this.contentGroup.add(lineSegments);
+    const conductorMesh = new THREE.Mesh(geometry, material);
+    conductorMesh.name = 'batched-grid-conductors';
+    conductorMesh.userData['triangleAssets'] = triangleAssets;
+    conductorMesh.userData['triangleAssetIndices'] = triangleAssetIndices;
+    conductorMesh.userData['drawMetadata'] = drawMetadata;
+    conductorMesh.userData['heatmapMode'] = this.heatmapMode();
+    conductorMesh.userData['nominalKvs'] = lines.map(line => line.nominalKv ?? null);
+    conductorMesh.userData['voltageScales'] = lines.map(line => this.assetVoltageScale(line));
+    conductorMesh.userData['mapGeometryScales'] = lines.map(line => this.assetMapGeometryScale(line));
+    conductorMesh.frustumCulled = false;
+    this.contentGroup.add(conductorMesh);
+
+    const hitGeometry = new THREE.BufferGeometry();
+    hitGeometry.setAttribute('position', new THREE.Float32BufferAttribute(hitPositions, 3));
+    const hitMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const hitMesh = new THREE.Mesh(hitGeometry, hitMaterial);
+    hitMesh.name = 'batched-grid-conductor-hit-target';
+    hitMesh.userData['triangleAssets'] = triangleAssets;
+    hitMesh.userData['triangleAssetIndices'] = triangleAssetIndices;
+    hitMesh.frustumCulled = false;
+    this.contentGroup.add(hitMesh);
+  }
+
+  private appendBatchedLineQuad(
+    positions: number[],
+    colors: number[] | null,
+    startPoint: THREE.Vector3,
+    endPoint: THREE.Vector3,
+    perpendicular: THREE.Vector3,
+    halfWidth: number,
+    color: THREE.Color,
+  ): void {
+    const startLeft = startPoint.clone().addScaledVector(perpendicular, halfWidth);
+    const startRight = startPoint.clone().addScaledVector(perpendicular, -halfWidth);
+    const endLeft = endPoint.clone().addScaledVector(perpendicular, halfWidth);
+    const endRight = endPoint.clone().addScaledVector(perpendicular, -halfWidth);
+    const vertices = [startLeft, endLeft, endRight, startLeft, endRight, startRight];
+    for (const vertex of vertices) {
+      positions.push(vertex.x, vertex.y, vertex.z);
+      colors?.push(color.r, color.g, color.b);
+    }
   }
 
   private createPowerLineConductor3D(line: InfrastructureAsset) {
@@ -1859,12 +2088,17 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Create realistic curves (multiple phases for transmission towers!)
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
-    const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isRegionalGrid ? 10 : 1.5); // horizontal separation
+    const voltageScale = this.assetVoltageScale(line);
+    const mapGeometryScale = this.assetMapGeometryScale(line);
+    const hitConductorSpacing = (line.class === 'power_line' ? 4.5 : 0) *
+      (isRegionalGrid ? 10 : 1.5);
+    const conductorSpacing = hitConductorSpacing * mapGeometryScale; // horizontal separation
     
     // Define physical tube dimensions based on asset class and scale factor
     const isPowerLine = line.class === 'power_line';
-    const coreRadius = (isPowerLine ? 0.22 : 0.12) * scaleFactor;
-    const glowRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor;
+    const coreRadius = (isPowerLine ? 0.22 : 0.12) * scaleFactor * mapGeometryScale;
+    const glowRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor * mapGeometryScale;
+    const hitRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor;
 
     // Materials: Dark green core and vibrant neon-green glowing outer jacket
     const renderColor = this.lineRenderColor(line);
@@ -1882,6 +2116,12 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       opacity: lineIsTarget ? 0.55 : (this.heatmapMode() === 'off' ? 0.35 : 0.12),
       depthWrite: false, // Prevents transparent sleeve from clipping other depth objects
       side: THREE.DoubleSide
+    });
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
     });
 
     // Draw each segment of the line coordinates path
@@ -1904,6 +2144,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
         const cp1 = p1.clone().addScaledVector(perpendicular, offsetAmt);
         const cp2 = p2.clone().addScaledVector(perpendicular, offsetAmt);
+        const hitOffsetAmt = numConductors === 3 ? (c - 1) * hitConductorSpacing : 0;
+        const hitCp1 = p1.clone().addScaledVector(perpendicular, hitOffsetAmt);
+        const hitCp2 = p2.clone().addScaledVector(perpendicular, hitOffsetAmt);
 
         // Midpoint coordinate with parabolic sag
         const midPoint = new THREE.Vector3()
@@ -1913,10 +2156,16 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
         // Build Quadratic Bezier curve
         const curve = new THREE.QuadraticBezierCurve3(cp1, midPoint, cp2);
+        const hitMidPoint = new THREE.Vector3()
+          .addVectors(hitCp1, hitCp2)
+          .multiplyScalar(0.5);
+        hitMidPoint.y -= sags;
+        const hitCurve = new THREE.QuadraticBezierCurve3(hitCp1, hitMidPoint, hitCp2);
 
         // Render 3D solid core wire and glowing sleeve using highly robust segmented cylinders
         const segmentsCount = 12;
         const points = curve.getPoints(segmentsCount);
+        const hitPoints = hitCurve.getPoints(segmentsCount);
         for (let i = 0; i < points.length - 1; i++) {
           const pA = points[i];
           const pB = points[i+1];
@@ -1929,6 +2178,13 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           const coreMesh = new THREE.Mesh(coreGeo, coreMat);
           coreMesh.position.copy(segmentMid);
           coreMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          coreMesh.userData['nominalKv'] = line.nominalKv ?? null;
+          coreMesh.userData['voltageScale'] = voltageScale;
+          coreMesh.userData['mapGeometryScale'] = mapGeometryScale;
+          coreMesh.userData['assetId'] = line.id;
+          coreMesh.userData['conductorIndex'] = c;
+          coreMesh.userData['segmentIndex'] = i;
+          coreMesh.userData['renderLayer'] = 'core';
           this.hoverableMeshesMap.set(coreMesh, line);
           this.contentGroup.add(coreMesh);
 
@@ -1937,12 +2193,42 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
           const glowMesh = new THREE.Mesh(glowGeo, glowMat);
           glowMesh.position.copy(segmentMid);
           glowMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          glowMesh.userData['nominalKv'] = line.nominalKv ?? null;
+          glowMesh.userData['voltageScale'] = voltageScale;
+          glowMesh.userData['mapGeometryScale'] = mapGeometryScale;
+          glowMesh.userData['assetId'] = line.id;
+          glowMesh.userData['conductorIndex'] = c;
+          glowMesh.userData['segmentIndex'] = i;
+          glowMesh.userData['renderLayer'] = 'glow';
           this.hoverableMeshesMap.set(glowMesh, line);
           this.contentGroup.add(glowMesh);
+
+          const hitPA = hitPoints[i];
+          const hitPB = hitPoints[i + 1];
+          const hitSegmentDist = hitPA.distanceTo(hitPB);
+          const hitSegmentMid = new THREE.Vector3().addVectors(hitPA, hitPB).multiplyScalar(0.5);
+          const hitSegmentDir = new THREE.Vector3().subVectors(hitPB, hitPA).normalize();
+          const hitGeo = new THREE.CylinderGeometry(hitRadius, hitRadius, hitSegmentDist, 5, 1);
+          const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+          hitMesh.position.copy(hitSegmentMid);
+          hitMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hitSegmentDir);
+          hitMesh.userData['nominalKv'] = line.nominalKv ?? null;
+          hitMesh.userData['voltageScale'] = voltageScale;
+          hitMesh.userData['mapGeometryScale'] = mapGeometryScale;
+          hitMesh.userData['assetId'] = line.id;
+          hitMesh.userData['conductorIndex'] = c;
+          hitMesh.userData['segmentIndex'] = i;
+          hitMesh.userData['renderLayer'] = 'hit';
+          this.hoverableMeshesMap.set(hitMesh, line);
+          this.contentGroup.add(hitMesh);
         }
 
         // Add small animated electron pulse particle traveling along the conductor curve segment
-        const pulseGeo = new THREE.SphereGeometry((isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5, 8, 8);
+        const pulseGeo = new THREE.SphereGeometry(
+          (isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5 * mapGeometryScale,
+          8,
+          8,
+        );
         const pulseMat = new THREE.MeshBasicMaterial({
           color: 0xFFFF00, // Energized golden-yellow pulse to pop against the green glow
           transparent: true,
@@ -2079,9 +2365,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         const obj = intersect.object;
         match = this.hoverableMeshesMap.get(obj);
         if (!match) {
+          const triangleAssets = obj.userData?.['triangleAssets'] as InfrastructureAsset[] | undefined;
+          const faceIndex = intersect.faceIndex;
+          if (triangleAssets && typeof faceIndex === 'number') {
+            match = triangleAssets[faceIndex];
+          }
           const segmentAssets = obj.userData?.['segmentAssets'] as InfrastructureAsset[] | undefined;
           const segmentIndex = intersect.index;
-          if (segmentAssets && typeof segmentIndex === 'number') {
+          if (!match && segmentAssets && typeof segmentIndex === 'number') {
             match = segmentAssets[Math.floor(segmentIndex / 2)];
           }
           const pointAssets = obj.userData?.['pointAssets'] as InfrastructureAsset[] | undefined;

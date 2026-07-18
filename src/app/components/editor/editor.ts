@@ -16,6 +16,10 @@ import {
   type HeatmapMode,
   worstVoltageMetric,
 } from './heatmap.utils';
+import {
+  createVoltageThicknessDomain,
+  voltageThicknessScale,
+} from './voltage-thickness.utils';
 
 const VOLTAGE_CLASS_COLORS = [
   '#56B4E9',
@@ -351,6 +355,8 @@ interface AxisTransform {
                 class="group cursor-pointer"
                 [attr.data-line-id]="line.id"
                 [attr.data-voltage-class]="getLineVoltageClass(line)"
+                [attr.data-nominal-kv]="getLineBaseKv(line)"
+                [attr.data-voltage-scale]="getLineVoltageScale(line)"
                 [attr.data-line-geometry]="route?.routed ? 'stored' : 'fallback'"
                 [attr.data-heatmap-mode]="heatmapMode()"
                 [attr.data-heatmap-value]="getLineHeatmapValue(line)"
@@ -382,7 +388,7 @@ interface AxisTransform {
                   <polyline
                     [attr.points]="route.pointString"
                     [attr.stroke]="lineColor"
-                    [attr.stroke-width]="selectedId() === line.id ? 4 : 2"
+                    [attr.stroke-width]="getSldLineWidth(line)"
                     [attr.opacity]="selectedId() === line.id ? 1 : getHeatmapOpacity('line', getLineHeatmapValue(line))"
                     [attr.data-heatmap-color]="lineColor"
                     [attr.data-heatmap-value]="getLineHeatmapValue(line)"
@@ -526,6 +532,8 @@ interface AxisTransform {
                 class="cursor-pointer"
                 [attr.data-bus-id]="bus.id"
                 [attr.data-voltage-class]="getBusVoltageClass(bus)"
+                [attr.data-nominal-kv]="getBusNominalKv(bus)"
+                [attr.data-voltage-scale]="getBusVoltageScale(bus)"
                 [attr.data-heatmap-mode]="heatmapMode()"
                 [attr.data-heatmap-value]="getBusHeatmapValue(bus)"
                 [attr.data-heatmap-color]="busColor"
@@ -546,25 +554,32 @@ interface AxisTransform {
                 
                 <!-- Dense networks use compact illuminated sphere symbols. -->
                 @if (useSphericalBusSymbols()) {
-                  <g data-bus-symbol="sphere" pointer-events="none">
+                  <g
+                    data-bus-symbol="sphere"
+                    [attr.data-nominal-kv]="getBusNominalKv(bus)"
+                    [attr.data-voltage-scale]="getBusVoltageScale(bus)"
+                    pointer-events="none"
+                  >
                     @if (selectedId() === bus.id) {
                       <circle
                         [attr.cx]="coords.x"
                         [attr.cy]="coords.y"
-                        r="8"
+                        r="9"
                         fill="none"
                         stroke="#BFF8FF"
                         stroke-width="1.25"
                         opacity="0.9"
+                        data-selection-outline="true"
                       />
                     }
                     <circle
                       [attr.cx]="coords.x"
                       [attr.cy]="coords.y"
-                      r="5.5"
+                      [attr.r]="getSldBusSphereRadius(bus)"
                       [attr.fill]="busColor"
-                      [attr.stroke]="selectedId() === bus.id ? '#F4FEFF' : '#071014'"
-                      [attr.stroke-width]="selectedId() === bus.id ? 2 : 1.25"
+                      stroke="#071014"
+                      stroke-width="1.25"
+                      data-bus-geometry="true"
                     />
                     <circle
                       [attr.cx]="coords.x - 1.8"
@@ -575,17 +590,37 @@ interface AxisTransform {
                     />
                   </g>
                 } @else {
+                  @let barHeight = getSldBusBarHeight(bus);
+                  @if (selectedId() === bus.id) {
+                    <rect
+                      [attr.x]="coords.x - 26"
+                      [attr.y]="coords.y - 6"
+                      width="52"
+                      height="12"
+                      rx="2"
+                      fill="none"
+                      stroke="#BFF8FF"
+                      stroke-width="1.25"
+                      opacity="0.9"
+                      pointer-events="none"
+                      data-selection-outline="true"
+                    />
+                  }
                   <rect
                     [attr.x]="coords.x - 24"
-                    [attr.y]="coords.y - 2"
+                    [attr.y]="coords.y - barHeight / 2"
                     width="48"
-                    height="4"
+                    [attr.height]="barHeight"
                     [attr.fill]="busColor"
-                    [attr.stroke]="selectedId() === bus.id ? '#BFF8FF' : (heatmapMode() === 'voltage' ? busColor : 'none')"
-                    [attr.stroke-width]="selectedId() === bus.id ? 2 : (heatmapMode() === 'voltage' ? 1.5 : 0)"
+                    [attr.stroke]="heatmapMode() === 'voltage' ? busColor : 'none'"
+                    [attr.stroke-width]="heatmapMode() === 'voltage' ? 1.5 : 0"
                     [attr.data-bus-heatmap-emphasis]="heatmapMode() === 'voltage' ? 'true' : null"
+                    [attr.data-nominal-kv]="getBusNominalKv(bus)"
+                    [attr.data-voltage-scale]="getBusVoltageScale(bus)"
+                    [attr.data-bus-bar-height]="barHeight"
                     [style.filter]="heatmapMode() === 'voltage' ? 'drop-shadow(0 0 3px ' + busColor + ')' : null"
                     data-bus-symbol="bar"
+                    data-bus-geometry="true"
                     class="transition-all"
                   />
                 }
@@ -1331,6 +1366,10 @@ export class EditorComponent {
     return map;
   });
 
+  private voltageThicknessDomain = computed(() => createVoltageThicknessDomain(
+    this.activeData().buses.map(bus => bus.base_kv),
+  ));
+
   voltageClasses = computed(() => {
     const classes = Array.from(new Set(
       this.activeData().buses
@@ -1536,6 +1575,30 @@ export class EditorComponent {
       : null;
   }
 
+  getBusNominalKv(bus: Bus): number | null {
+    return Number.isFinite(bus.base_kv) && bus.base_kv > 0 ? bus.base_kv : null;
+  }
+
+  getBusVoltageScale(bus: Bus): number {
+    return voltageThicknessScale(this.getBusNominalKv(bus), this.voltageThicknessDomain());
+  }
+
+  getLineVoltageScale(line: Line): number {
+    return voltageThicknessScale(this.getLineBaseKv(line), this.voltageThicknessDomain());
+  }
+
+  getSldLineWidth(line: Line): number {
+    return 2 * this.getLineVoltageScale(line);
+  }
+
+  getSldBusSphereRadius(bus: Bus): number {
+    return 5.5 * this.getBusVoltageScale(bus);
+  }
+
+  getSldBusBarHeight(bus: Bus): number {
+    return 4 * this.getBusVoltageScale(bus);
+  }
+
   getLineVoltageClass(line: Line): string | null {
     const baseKv = this.getLineBaseKv(line);
     return baseKv === null ? null : this.formatVoltageClassValue(baseKv);
@@ -1574,7 +1637,7 @@ export class EditorComponent {
     return '#2a727c';
   }
 
-  private getLineBaseKv(line: Line): number | null {
+  getLineBaseKv(line: Line): number | null {
     const buses = this.busById();
     const fromBaseKv = buses.get(line.from_bus)?.base_kv;
     if (fromBaseKv !== undefined && Number.isFinite(fromBaseKv) && fromBaseKv > 0) {
