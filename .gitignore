@@ -15,6 +15,21 @@ node_modules/
 npm-debug.log
 yarn-error.log
 
+# Python and Numba caches
+__pycache__/
+*.py[cod]
+*.nbc
+*.nbi
+
+# Local orchestration state
+/.omx/
+
+# Generated backend artifacts
+/backend/Archive.zip
+/backend/app/IEEE_DataPort_Meshed.json
+/backend/app/ieee[0-9]*.json
+/backend/app/p3rhs*.json
+
 # IDEs and editors
 .idea/
 .project

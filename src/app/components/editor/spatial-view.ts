@@ -1,9 +1,10 @@
-import { Component, ElementRef, OnInit, OnDestroy, ViewChild, ChangeDetectionStrategy, signal, inject, effect } from '@angular/core';
+import { Component, ElementRef, OnInit, OnDestroy, ViewChild, ChangeDetectionStrategy, signal, inject, effect, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ProjectService } from '../../services/project.service';
+import { GridStateService } from '../../services/grid-state.service';
+import type { Project } from '../../models/grid.models';
 
 interface InfrastructureAsset {
   id: string;
@@ -12,6 +13,15 @@ interface InfrastructureAsset {
   subtype: string;
   coordinates: { lat: number; lng: number }[];
 }
+
+interface ConductorPulse {
+  mesh: THREE.Mesh;
+  curve: THREE.QuadraticBezierCurve3;
+  progress: number;
+  speed: number;
+}
+
+const DETAILED_LINE_SEGMENT_LIMIT = 250;
 
 interface StreetViewPanoramaInstance {
   addListener(event: string, callback: () => void): void;
@@ -243,6 +253,68 @@ const ANCHOR_LNG = -117.863;
     <div class="w-full h-full relative" id="spatial-root-element">
       <!-- 3D Spatial Canvas Holder -->
       <div #canvasHolder class="w-full h-full min-h-[400px] overflow-hidden"></div>
+      
+      <!-- Floating HUD/Tooltip Overlay -->
+      @if (hoveredAssetName(); as name) {
+        <div class="absolute bottom-4 left-4 p-4 bg-gray-950/90 border border-[#4f98a3]/30 rounded-xl backdrop-blur-md shadow-2xl z-20 pointer-events-none max-w-sm transition-all duration-200">
+          <div class="text-[9px] text-[#4f98a3] uppercase font-mono font-bold tracking-wider mb-1">
+            {{ hoveredAssetClass() }} • {{ hoveredAssetSubtype() }}
+          </div>
+          
+          <div class="text-white text-sm font-bold truncate">{{ name }}</div>
+          <div class="text-[10px] text-gray-500 font-mono mt-0.5">ID: {{ hoveredAssetId() }}</div>
+          
+          <!-- Solved telemetry if powerflow converges -->
+          @if (solvedTelemetry(); as tel) {
+            <div class="pt-2 border-t border-gray-800 space-y-1.5 mt-2 font-mono text-[11px]">
+              @if (tel.type === 'bus') {
+                @if (tel.vm_a !== undefined) {
+                  <!-- Three-Phase voltages -->
+                  <div class="text-[8px] text-[#4f98a3] uppercase font-bold tracking-wider mb-1">Phase Voltages</div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div>
+                      <div class="text-[7px] text-gray-500 uppercase">Phase A</div>
+                      <div class="text-white font-bold">{{ tel.vm_a.toFixed(3) }} pu</div>
+                    </div>
+                    <div>
+                      <div class="text-[7px] text-gray-500 uppercase">Phase B</div>
+                      <div class="text-white font-bold">{{ tel.vm_b?.toFixed(3) }} pu</div>
+                    </div>
+                    <div>
+                      <div class="text-[7px] text-gray-500 uppercase">Phase C</div>
+                      <div class="text-white font-bold">{{ tel.vm_c?.toFixed(3) }} pu</div>
+                    </div>
+                  </div>
+                  @if (tel.imbalance_percent !== undefined) {
+                    <div class="text-gray-400 mt-1.5 pt-1.5 border-t border-gray-800/60">
+                      Imbalance: <span class="text-white font-bold">{{ tel.imbalance_percent.toFixed(2) }}%</span>
+                    </div>
+                  }
+                } @else {
+                  <!-- Standard voltage -->
+                  <div class="flex justify-between">
+                    <span class="text-gray-400">Voltage:</span>
+                    <span class="text-white font-bold">{{ tel.v_mag?.toFixed(3) }} pu</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-gray-400">Angle:</span>
+                    <span class="text-white font-bold">{{ tel.v_ang?.toFixed(2) }}°</span>
+                  </div>
+                }
+              } @else if (tel.type === 'line') {
+                <div class="flex justify-between">
+                  <span class="text-gray-400">Active Flow:</span>
+                  <span class="text-white font-bold">{{ tel.p_flow?.toFixed(2) }} MW</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-gray-400">Reactive Flow:</span>
+                  <span class="text-white font-bold">{{ tel.q_flow?.toFixed(2) }} MVAr</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -250,11 +322,90 @@ const ANCHOR_LNG = -117.863;
 export class SpatialViewComponent implements OnInit, OnDestroy {
   @ViewChild('canvasHolder', { static: true }) canvasHolder!: ElementRef<HTMLDivElement>;
 
-  projectService = inject(ProjectService);
+  gridState = inject(GridStateService);
+
+  normalizedProject = computed<Project | null>(() => {
+    const project = this.gridState.activeProject();
+    if (!project) return null;
+    if (!project.data || !Array.isArray(project.data.buses)) return project;
+
+    // Fast check: if no coordinate is out of bounds, return project directly
+    let outOfBounds = false;
+    for (const b of project.data.buses) {
+      if (b && b.lat !== undefined && b.lat !== null && b.lng !== undefined && b.lng !== null) {
+        if (b.lat < -90 || b.lat > 90 || b.lng < -180 || b.lng > 180) {
+          outOfBounds = true;
+          break;
+        }
+      }
+    }
+
+    if (!outOfBounds) {
+      return project;
+    }
+
+    // Deep clone project and map coordinates
+    try {
+      const cloned = JSON.parse(JSON.stringify(project)) as Project;
+      const buses = cloned.data?.buses || [];
+      const busesWithGeo = buses.filter(
+        (bus): bus is typeof bus & { lat: number; lng: number } =>
+          bus.lat !== undefined && bus.lat !== null && bus.lng !== undefined && bus.lng !== null,
+      );
+      if (busesWithGeo.length > 0) {
+        const minRawLat = Math.min(...busesWithGeo.map(bus => bus.lat));
+        const maxRawLat = Math.max(...busesWithGeo.map(bus => bus.lat));
+        const minRawLng = Math.min(...busesWithGeo.map(bus => bus.lng));
+        const maxRawLng = Math.max(...busesWithGeo.map(bus => bus.lng));
+
+        const latSpan = (maxRawLat - minRawLat) || 1.0;
+        const lngSpan = (maxRawLng - minRawLng) || 1.0;
+
+        // Scale to Stanford/Silicon Valley range: lat [37.4, 37.45], lng [-122.2, -122.15]
+        buses.forEach(b => {
+          if (b && b.lat !== undefined && b.lat !== null && b.lng !== undefined && b.lng !== null) {
+            b.lat = 37.4 + ((b.lat - minRawLat) / latSpan) * 0.05;
+            b.lng = -122.2 + ((b.lng - minRawLng) / lngSpan) * 0.05;
+          }
+        });
+
+        if (Array.isArray(cloned.data?.lines)) {
+          cloned.data.lines.forEach(line => {
+            if (line && line.coordinates && line.coordinates.length >= 2) {
+              line.coordinates.forEach(pt => {
+                if (pt && pt.lat !== undefined && pt.lat !== null && pt.lng !== undefined && pt.lng !== null) {
+                  pt.lat = 37.4 + ((pt.lat - minRawLat) / latSpan) * 0.05;
+                  pt.lng = -122.2 + ((pt.lng - minRawLng) / lngSpan) * 0.05;
+                }
+              });
+            }
+          });
+        }
+        
+        if (Array.isArray(cloned.data?.transformers)) {
+          cloned.data.transformers.forEach(tf => {
+            if (tf && tf.coordinates && tf.coordinates.length >= 2) {
+              tf.coordinates.forEach(pt => {
+                if (pt && pt.lat !== undefined && pt.lat !== null && pt.lng !== undefined && pt.lng !== null) {
+                  pt.lat = 37.4 + ((pt.lat - minRawLat) / latSpan) * 0.05;
+                  pt.lng = -122.2 + ((pt.lng - minRawLng) / lngSpan) * 0.05;
+                }
+              });
+            }
+          });
+        }
+      }
+
+      return cloned as Project;
+    } catch (e) {
+      console.error('Failed to normalize project coordinates:', e);
+      return project;
+    }
+  });
 
   constructor() {
     effect(() => {
-      const activeProj = this.projectService.activeProject();
+      const activeProj = this.normalizedProject();
       if (activeProj && this.scene && this.rootGroup) {
         this.rebuildModel();
       }
@@ -266,6 +417,57 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   hoveredAssetClass = signal<string | null>(null);
   hoveredAssetSubtype = signal<string | null>(null);
   hoveredAssetId = signal<string | null>(null);
+
+  isThreePhaseGrid(): boolean {
+    const project = this.normalizedProject();
+    if (!project) return false;
+    return (project.id || '').toLowerCase().includes('p3') || 
+           (project.id || '').toLowerCase().includes('threephase') ||
+           (project.id || '').toLowerCase().includes('3phase') ||
+           (project.id || '').toLowerCase().includes('ieee123') ||
+           (project.id || '').toLowerCase().includes('ieee9500') ||
+           (project.data?.buses || []).some(bus => bus.vm_a !== undefined);
+  }
+
+  solvedTelemetry() {
+    const project = this.normalizedProject();
+    if (!project || !project.data) return null;
+    const id = this.hoveredAssetId();
+    if (!id) return null;
+
+    if (id.startsWith('BUS_') || id.startsWith('three_phase_bus') || id.startsWith('SUB_')) {
+      // Find the corresponding bus
+      let bus = (project.data.buses || []).find(b => b.id === id);
+      if (!bus && id.startsWith('SUB_')) {
+        const cleanSubName = id.substring(4).replace(/_/g, ' ').toLowerCase();
+        bus = (project.data.buses || []).find(b => (b.substation_name || b.name || '').toLowerCase() === cleanSubName);
+      }
+      if (bus) {
+        const isSolved = bus.v_mag !== undefined || bus.vm_a !== undefined;
+        if (isSolved) {
+          return {
+            type: 'bus',
+            v_mag: bus.v_mag ?? 1.0,
+            v_ang: bus.v_ang ?? 0.0,
+            vm_a: bus.vm_a,
+            vm_b: bus.vm_b,
+            vm_c: bus.vm_c,
+            imbalance_percent: bus.imbalance_percent
+          };
+        }
+      }
+    } else if (id.startsWith('LINE_')) {
+      const line = (project.data.lines || []).find(l => l.id === id);
+      if (line && line.solved_p_flow !== undefined) {
+        return {
+          type: 'line',
+          p_flow: line.solved_p_flow,
+          q_flow: line.solved_q_flow ?? 0.0
+        };
+      }
+    }
+    return null;
+  }
 
   // Legend visibility state
   legendExpanded = signal<boolean>(true);
@@ -290,17 +492,22 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private mouse = new THREE.Vector2();
   private resizeObserver: ResizeObserver | null = null;
   private resizeTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private initTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private destroyed = false;
 
   // Animation assets
   private pulseObjects: THREE.Mesh[] = [];
+  private conductorPulses: ConductorPulse[] = [];
   private warningLights: THREE.Mesh[] = [];
   private hoverableMeshesMap = new Map<THREE.Object3D, InfrastructureAsset>();
   private isWebGLActive = false;
 
   ngOnInit() {
+    this.destroyed = false;
     // Delay initialization slightly to ensure container is fully dimensioned
-    setTimeout(() => {
-      this.initView();
+    this.initTimeoutId = setTimeout(() => {
+      this.initTimeoutId = null;
+      void this.initView();
     }, 150);
 
     if (typeof document !== 'undefined') {
@@ -309,18 +516,38 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    if (this.animationFrameId) {
+    this.destroyed = true;
+    if (this.initTimeoutId) {
+      clearTimeout(this.initTimeoutId);
+      this.initTimeoutId = null;
+    }
+    if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+    if (this.webglOverlay) {
+      try {
+        this.webglOverlay.setMap(null);
+      } catch (err) {
+        console.warn('Error clearing WebGL overlay during teardown:', err);
+      }
+      this.webglOverlay = null;
     }
     if (this.renderer) {
       this.renderer.dispose();
+      this.renderer = null;
     }
     if (this.controls) {
       this.controls.dispose();
+      this.controls = null;
     }
     if (this.resizeTimeoutId) {
       clearTimeout(this.resizeTimeoutId);
+      this.resizeTimeoutId = null;
     }
+    this.clearRootGroup();
+    this.map = null;
+    this.conductorPulses = [];
     if (typeof document !== 'undefined') {
       document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     }
@@ -347,79 +574,82 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       }
     }
 
+    if (this.destroyed) return;
+
     const hasValidKey = Boolean(key) && key !== 'YOUR_API_KEY' && key.length > 10;
 
     if (hasValidKey) {
-      this.loadGoogleMapsAndRender();
+      await this.loadGoogleMapsAndRender(key);
     } else {
       this.renderInteractiveThreeJSStandalone();
     }
 
-    this.setupResizeObserver();
+    if (!this.destroyed) {
+      this.setupResizeObserver();
+    }
   }
 
   private getGoogleMapsKey(): string {
     const customWindow = window as unknown as Record<string, string | Record<string, Record<string, string>>>;
-    const processKey = typeof process !== 'undefined' ? (process.env as Record<string, string | undefined>)?.[ 'GOOGLE_MAPS_PLATFORM_KEY' ] : '';
+    const runtime = globalThis as typeof globalThis & {
+      process?: { env?: Record<string, string | undefined> };
+    };
+    const processKey = runtime.process?.env?.['GOOGLE_MAPS_PLATFORM_KEY'] ?? '';
     return processKey || (customWindow['GOOGLE_MAPS_PLATFORM_KEY'] as string) || '';
   }
 
   /**
    * Loads the Google Maps JS SDK dynamically and embeds inside WebGLOverlayView
    */
-  private loadGoogleMapsAndRender() {
-    const key = this.getGoogleMapsKey();
-    if (typeof window === 'undefined') return;
+  private async loadGoogleMapsAndRender(key: string) {
+    if (typeof window === 'undefined' || this.destroyed) return;
 
     const customWindow = window as unknown as { google?: { maps?: Record<string, unknown> } };
     if (customWindow.google?.maps?.['importLibrary']) {
-      this.initializeGoogleMap();
+      await this.initializeGoogleMap();
       return;
     }
 
-    // Google Maps JS API Dynamic Bootstrap Loader (IIFE Pattern)
-    // Ref: https://developers.google.com/maps/documentation/javascript/load-maps-js-api#dynamic-library-import
-    customWindow.google = customWindow.google || {};
-    customWindow.google.maps = customWindow.google.maps || {};
-    const d = customWindow.google.maps;
-    const q = "__ib__";
-    const l = "importLibrary";
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const existingScript = document.querySelector<HTMLScriptElement>('script[data-google-maps-loader]');
+        const handleLoad = () => {
+          const maps = (window as unknown as { google?: { maps?: Record<string, unknown> } }).google?.maps;
+          if (maps?.['importLibrary']) {
+            resolve();
+          } else {
+            reject(new Error('Google Maps loaded without importLibrary support.'));
+          }
+        };
 
-    if (!d[l]) {
-      const r = (f: string, e: unknown) => {
-        d[q] = d[q] || [];
-        (d[q] as unknown[][]).push([f, e]);
-        return Promise.reject(Error("The Google Maps JavaScript API not initialized."));
-      };
+        if (existingScript) {
+          existingScript.addEventListener('load', handleLoad, { once: true });
+          existingScript.addEventListener('error', () => reject(new Error('Google Maps failed to load.')), { once: true });
+          return;
+        }
 
-      const s = (f: string) => {
-        return Promise.resolve().then(() => {
-          const e = Error("The Google Maps JavaScript API loading: " + f) as Error & { code?: string };
-          e.code = "ERR_LOADING_3D";
-          return Promise.reject(e);
-        });
-      };
+        const script = document.createElement('script');
+        script.dataset['googleMapsLoader'] = 'true';
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&libraries=geometry&map_ids=1b10a91fa2c97df36bad631b`;
+        script.async = true;
+        script.onload = handleLoad;
+        script.onerror = () => reject(new Error('Google Maps failed to load.'));
+        document.head.appendChild(script);
+      });
 
-      d[l] = (f: string, e: unknown) => r(f, e);
-
-      const script = document.createElement('script');
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${key}&v=weekly&libraries=geometry&map_ids=1b10a91fa2c97df36bad631b,DEMO_MAP_ID,6ff521ff117830d6`;
-      script.async = true;
-      script.defer = true;
-      script.onload = () => {
-        this.initializeGoogleMap();
-      };
-      script.onerror = () => {
-        d[l] = s;
+      if (!this.destroyed) {
+        await this.initializeGoogleMap();
+      }
+    } catch (err) {
+      console.error('Failed to load Google Maps; using standalone 3D view:', err);
+      if (!this.destroyed) {
         this.renderInteractiveThreeJSStandalone();
-      };
-      document.head.appendChild(script);
-    } else {
-      this.initializeGoogleMap();
+      }
     }
   }
 
   private async initializeGoogleMap() {
+    if (this.destroyed) return;
     // 0. Clean up previous map and overlay instances if they exist
     if (this.webglOverlay) {
       try {
@@ -523,6 +753,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     };
 
     this.webglOverlay.onDraw = ({ transformer }: { transformer: GoogleMapTransformer }) => {
+      if (this.destroyed) return;
       try {
         // Defensive guard against missing WebGL projection methods in certain configurations / fallbacks
         if (!transformer || typeof transformer.fromLatLngAltitude !== 'function') {
@@ -566,6 +797,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         }
       });
 
+      this.updateConductorPulses();
+
       // Red tower warning beacon strobe
       this.warningLights.forEach((beacon) => {
         const mat = beacon.material as THREE.MeshBasicMaterial;
@@ -596,7 +829,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.mapInitialized.set(true);
     } catch (err) {
       console.error('Failed to initialize Google Map using dynamic loading:', err);
-      this.renderInteractiveThreeJSStandalone();
+      if (!this.destroyed) {
+        this.renderInteractiveThreeJSStandalone();
+      }
     }
   }
 
@@ -607,6 +842,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
    * using a beautiful futuristic space/cyber grid when Google Maps Key is missing.
    */
   private renderInteractiveThreeJSStandalone() {
+    if (this.destroyed) return;
     const container = this.canvasHolder.nativeElement;
     container.innerHTML = '';
 
@@ -616,14 +852,14 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     this.scene.fog = new THREE.FogExp2('#0A0C0E', 0.0015);
 
     // Setup camera
-    const aspect = container.clientWidth / container.clientHeight;
+    const aspect = container.clientWidth / Math.max(container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(45, aspect, 1, 3000);
     this.camera.position.set(0, 180, 280);
 
     // Setup renderer
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     container.appendChild(this.renderer.domElement);
 
@@ -679,6 +915,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Build model
     this.buildGeospatialGridModel();
+    this.fitStandaloneCameraToModel();
 
     // Event listeners
     window.addEventListener('resize', this.onWindowResize);
@@ -686,6 +923,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
     // Render loop
     const animate = () => {
+      if (this.destroyed) return;
       this.animationFrameId = requestAnimationFrame(animate);
 
       // Update Controls
@@ -712,6 +950,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
         }
       });
 
+      this.updateConductorPulses();
+
       // Flashing tower warning beacons
       this.warningLights.forEach((beacon) => {
         const mat = beacon.material as THREE.MeshBasicMaterial;
@@ -727,9 +967,46 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     animate();
   }
 
+  private fitStandaloneCameraToModel() {
+    if (!this.camera || !this.controls || !this.rootGroup) return;
+
+    this.rootGroup.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(this.rootGroup);
+    if (bounds.isEmpty()) return;
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const radius = Math.max(size.length() / 2, 40);
+    const verticalFov = THREE.MathUtils.degToRad(this.camera.fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(this.camera.aspect, 0.1));
+    const limitingFov = Math.min(verticalFov, horizontalFov);
+    const distance = (radius / Math.sin(limitingFov / 2)) * 1.15;
+    const viewDirection = new THREE.Vector3(0, 0.65, 1).normalize();
+
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(viewDirection, distance);
+    this.camera.near = Math.max(0.5, distance / 10000);
+    this.camera.far = Math.max(3000, distance + radius * 4);
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = Math.max(10, radius * 0.02);
+    this.controls.maxDistance = Math.max(1000, distance * 4);
+    this.controls.update();
+
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = Math.min(0.0015, 1.5 / Math.max(distance * 4, 1000));
+    }
+  }
+
+  private updateConductorPulses() {
+    this.conductorPulses.forEach(pulse => {
+      pulse.progress = (pulse.progress + pulse.speed) % 1;
+      pulse.mesh.position.copy(pulse.curve.getPoint(pulse.progress));
+    });
+  }
+
   private getAnchor() {
-    const project = this.projectService.activeProject();
-    if (!project) return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
+    const project = this.normalizedProject();
+    if (!project || !project.data) return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
     if (project.id === 'HAWAII_GRID') {
       return { lat: 21.43, lng: -157.92, zoom: 11 };
     }
@@ -737,7 +1014,8 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
     }
     // Calculate geographic center from buses for any custom/imported regional grids (e.g., IEEE grids)
-    const busesWithGeo = project.data.buses.filter(b => b.lat !== undefined && b.lng !== undefined);
+    const buses = project.data.buses || [];
+    const busesWithGeo = buses.filter(b => b && b.lat !== undefined && b.lat !== null && b.lng !== undefined && b.lng !== null);
     if (busesWithGeo.length > 0) {
       let sumLat = 0;
       let sumLng = 0;
@@ -755,36 +1033,41 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       });
       const avgLat = sumLat / busesWithGeo.length;
       const avgLng = sumLng / busesWithGeo.length;
+
+      // Fit zoom dynamically based on spatial footprint span
+      const latDiff = Math.abs(maxLat - minLat);
+      const lngDiff = Math.abs(maxLng - minLng);
+      const maxSpan = Math.max(latDiff, lngDiff);
       
-      const latDiff = maxLat - minLat;
-      const lngDiff = maxLng - minLng;
-      const maxDiff = Math.max(latDiff, lngDiff);
-      
-      let zoom = 12;
-      if (maxDiff > 2.0) zoom = 7;
-      else if (maxDiff > 1.0) zoom = 8;
-      else if (maxDiff > 0.4) zoom = 9;
-      else if (maxDiff > 0.1) zoom = 10;
-      else if (maxDiff > 0.05) zoom = 11;
-      else if (maxDiff > 0.02) zoom = 12;
-      else if (maxDiff > 0.01) zoom = 13;
-      else zoom = 14;
-      
+      let zoom = 15.5;
+      if (maxSpan > 2.0) zoom = 7.5;
+      else if (maxSpan > 1.0) zoom = 9;
+      else if (maxSpan > 0.4) zoom = 10;
+      else if (maxSpan > 0.15) zoom = 11.5;
+      else if (maxSpan > 0.05) zoom = 13;
+      else if (maxSpan > 0.02) zoom = 14;
+
       return { lat: avgLat, lng: avgLng, zoom };
     }
     return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
   }
 
   private getAssets(): InfrastructureAsset[] {
-    const project = this.projectService.activeProject();
+    const project = this.normalizedProject();
     if (!project || project.id === 'WEST_COAST_GRID') return ORANGE_ASSETS;
 
     const assets: InfrastructureAsset[] = [];
+    if (!project.data) return assets;
+
+    const buses = project.data.buses || [];
+    const lines = project.data.lines || [];
+    const generators = project.data.generators || [];
+    const transformers = project.data.transformers || [];
 
     // 1. Group buses by substation or create substation for unique names
     const substationsMap = new Map<string, { lat: number; lng: number }>();
-    project.data.buses.forEach(bus => {
-      if (bus.lat !== undefined && bus.lng !== undefined) {
+    buses.forEach(bus => {
+      if (bus && bus.lat !== undefined && bus.lat !== null && bus.lng !== undefined && bus.lng !== null) {
         const name = bus.substation_name || bus.name;
         substationsMap.set(name, { lat: bus.lat, lng: bus.lng });
       }
@@ -801,52 +1084,70 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     });
 
     // 2. Add Generators
-    project.data.generators.forEach(gen => {
-      const bus = project.data.buses.find(b => b.id === gen.bus_id);
-      if (bus && bus.lat !== undefined && bus.lng !== undefined) {
-        assets.push({
-          id: gen.id,
-          name: gen.name,
-          class: 'generator',
-          subtype: 'power',
-          coordinates: [{ lat: bus.lat, lng: bus.lng }]
-        });
+    generators.forEach(gen => {
+      if (gen) {
+        const bus = buses.find(b => b && b.id === gen.bus_id);
+        if (bus && bus.lat !== undefined && bus.lat !== null && bus.lng !== undefined && bus.lng !== null) {
+          assets.push({
+            id: gen.id,
+            name: gen.name,
+            class: 'generator',
+            subtype: 'generation',
+            coordinates: [{ lat: bus.lat, lng: bus.lng }]
+          });
+        }
       }
     });
 
     // 3. Add Lines as power lines/conductors!
-    project.data.lines.forEach(line => {
-      const fromBus = project.data.buses.find(b => b.id === line.from_bus);
-      const toBus = project.data.buses.find(b => b.id === line.to_bus);
-      if (fromBus && toBus && fromBus.lat !== undefined && fromBus.lng !== undefined && toBus.lat !== undefined && toBus.lng !== undefined) {
-        assets.push({
-          id: line.id,
-          name: line.name,
-          class: 'power_line',
-          subtype: 'power',
-          coordinates: [
+    lines.forEach(line => {
+      if (line) {
+        const fromBus = buses.find(b => b && b.id === line.from_bus);
+        const toBus = buses.find(b => b && b.id === line.to_bus);
+        
+        let coords = line.coordinates;
+        if (!coords && fromBus && toBus && fromBus.lat !== undefined && fromBus.lat !== null && fromBus.lng !== undefined && fromBus.lng !== null && toBus.lat !== undefined && toBus.lat !== null && toBus.lng !== undefined && toBus.lng !== null) {
+          coords = [
             { lat: fromBus.lat, lng: fromBus.lng },
             { lat: toBus.lat, lng: toBus.lng }
-          ]
-        });
+          ];
+        }
+        
+        if (coords && coords.length >= 2) {
+          assets.push({
+            id: line.id,
+            name: line.name,
+            class: 'power_line',
+            subtype: 'power',
+            coordinates: coords
+          });
+        }
       }
     });
 
     // 4. Add Transformers
-    project.data.transformers.forEach(tf => {
-      const fromBus = project.data.buses.find(b => b.id === tf.from_bus);
-      const toBus = project.data.buses.find(b => b.id === tf.to_bus);
-      if (fromBus && toBus && fromBus.lat !== undefined && fromBus.lng !== undefined && toBus.lat !== undefined && toBus.lng !== undefined) {
-        assets.push({
-          id: tf.id,
-          name: tf.name,
-          class: 'cable',
-          subtype: 'power',
-          coordinates: [
+    transformers.forEach(tf => {
+      if (tf) {
+        const fromBus = buses.find(b => b && b.id === tf.from_bus);
+        const toBus = buses.find(b => b && b.id === tf.to_bus);
+        
+        let coords = tf.coordinates;
+        if (!coords && fromBus && toBus && fromBus.lat !== undefined && fromBus.lat !== null && fromBus.lng !== undefined && fromBus.lng !== null && toBus.lat !== undefined && toBus.lat !== null && toBus.lng !== undefined && toBus.lng !== null) {
+          coords = [
             { lat: fromBus.lat, lng: fromBus.lng },
             { lat: toBus.lat, lng: toBus.lng }
-          ]
-        });
+          ];
+        }
+        
+        if (coords && coords.length >= 2) {
+          assets.push({
+            id: tf.id,
+            name: tf.name,
+            class: 'transformer',
+            subtype: 'transmission',
+            coordinates: coords
+          });
+        }
       }
     });
 
@@ -856,12 +1157,10 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private rebuildModel() {
     if (!this.rootGroup) return;
 
-    // Clear old meshes
-    while (this.rootGroup.children.length > 0) {
-      this.rootGroup.remove(this.rootGroup.children[0]);
-    }
+    this.clearRootGroup();
     this.hoverableMeshesMap.clear();
     this.pulseObjects = [];
+    this.conductorPulses = [];
     this.warningLights = [];
 
     // Rebuild
@@ -871,7 +1170,27 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       const anchor = this.getAnchor();
       this.map.setCenter({ lat: anchor.lat, lng: anchor.lng });
       this.map.setZoom(anchor.zoom);
+    } else {
+      this.fitStandaloneCameraToModel();
     }
+  }
+
+  private clearRootGroup() {
+    if (!this.rootGroup) return;
+
+    this.rootGroup.traverse(child => {
+      const renderable = child as THREE.Object3D & {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      renderable.geometry?.dispose();
+      if (Array.isArray(renderable.material)) {
+        renderable.material.forEach(material => material.dispose());
+      } else {
+        renderable.material?.dispose();
+      }
+    });
+    this.rootGroup.clear();
   }
 
   /**
@@ -948,10 +1267,18 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       }
     });
 
-    // Conductors and Cables (Power lines)
-    assets.filter(a => a.class === 'power_line' || a.class === 'cable').forEach((line) => {
-      this.createPowerLineConductor3D(line);
-    });
+    // Conductors and cables use a detailed renderer for small grids and a
+    // single batched draw call for large imported networks.
+    const lineAssets = assets.filter(a => a.class === 'power_line' || a.class === 'cable');
+    const lineSegmentCount = lineAssets.reduce(
+      (count, line) => count + Math.max(0, line.coordinates.length - 1),
+      0,
+    );
+    if (lineSegmentCount > DETAILED_LINE_SEGMENT_LIMIT) {
+      this.createBatchedPowerLines3D(lineAssets);
+    } else {
+      lineAssets.forEach(line => this.createPowerLineConductor3D(line));
+    }
 
     // Disable frustum culling on ALL child objects in rootGroup so Google Maps doesn't clip them
     this.rootGroup.traverse((child) => {
@@ -1252,12 +1579,55 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
    * Procedurally generates a beautiful 3D power line or cable suspended between nodes
    * with a natural, realistic parabolic catenary sag.
    */
+  private createBatchedPowerLines3D(lines: InfrastructureAsset[]) {
+    const positions: number[] = [];
+    const isRegionalGrid = this.normalizedProject()?.id !== 'WEST_COAST_GRID';
+
+    lines.forEach(line => {
+      const height = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
+      const conductorCount = line.class === 'power_line' ? 3 : 1;
+      const conductorSpacing = (line.class === 'power_line' ? 4.5 : 0) * (isRegionalGrid ? 10 : 1.5);
+
+      for (let index = 0; index < line.coordinates.length - 1; index++) {
+        const start = this.latLngToMeters(line.coordinates[index].lat, line.coordinates[index].lng);
+        const end = this.latLngToMeters(line.coordinates[index + 1].lat, line.coordinates[index + 1].lng);
+        const p1 = new THREE.Vector3(start.x, height, start.z);
+        const p2 = new THREE.Vector3(end.x, height, end.z);
+        const direction = new THREE.Vector3().subVectors(p2, p1).normalize();
+        const perpendicular = new THREE.Vector3(-direction.z, 0, direction.x).normalize();
+
+        for (let conductor = 0; conductor < conductorCount; conductor++) {
+          const offset = conductorCount === 3 ? (conductor - 1) * conductorSpacing : 0;
+          const startPoint = p1.clone().addScaledVector(perpendicular, offset);
+          const endPoint = p2.clone().addScaledVector(perpendicular, offset);
+          positions.push(
+            startPoint.x, startPoint.y, startPoint.z,
+            endPoint.x, endPoint.y, endPoint.z,
+          );
+        }
+      }
+    });
+
+    if (positions.length === 0) return;
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const material = new THREE.LineBasicMaterial({
+      color: 0x39ff14,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const lineSegments = new THREE.LineSegments(geometry, material);
+    lineSegments.name = 'batched-grid-conductors';
+    lineSegments.frustumCulled = false;
+    this.contentGroup.add(lineSegments);
+  }
+
   private createPowerLineConductor3D(line: InfrastructureAsset) {
-    const startPos = this.latLngToMeters(line.coordinates[0].lat, line.coordinates[0].lng);
-    const endPos = this.latLngToMeters(line.coordinates[1].lat, line.coordinates[1].lng);
+    if (!line || !line.coordinates || line.coordinates.length < 2) return;
 
     // Determine if we are rendering a regional scale grid (like Hawaii/IEEE) vs a standard local grid
-    const project = this.projectService.activeProject();
+    const project = this.normalizedProject();
     const isRegionalGrid = project?.id !== 'WEST_COAST_GRID';
     const scaleFactor = isRegionalGrid ? 140 : 8;
 
@@ -1265,10 +1635,6 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const startHeight = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
     const endHeight = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
     const sags = (line.class === 'power_line' ? 4 : 1.5) * (isRegionalGrid ? 12 : 1.5); // sagging amplitude
-
-    // Convert start/end coordinates to THREE vectors
-    const p1 = new THREE.Vector3(startPos.x, startHeight, startPos.z);
-    const p2 = new THREE.Vector3(endPos.x, endHeight, endPos.z);
 
     // Create realistic curves (multiple phases for transmission towers!)
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
@@ -1293,87 +1659,84 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       side: THREE.DoubleSide
     });
 
-    for (let c = 0; c < numConductors; c++) {
-      // Offset perpendicular to path
-      const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
-      const perpendicular = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    // Draw each segment of the line coordinates path
+    for (let s = 0; s < line.coordinates.length - 1; s++) {
+      const startPos = this.latLngToMeters(line.coordinates[s].lat, line.coordinates[s].lng);
+      const endPos = this.latLngToMeters(line.coordinates[s+1].lat, line.coordinates[s+1].lng);
 
-      let offsetAmt = 0;
-      if (numConductors === 3) {
-        offsetAmt = (c - 1) * conductorSpacing;
+      const p1 = new THREE.Vector3(startPos.x, startHeight, startPos.z);
+      const p2 = new THREE.Vector3(endPos.x, endHeight, endPos.z);
+
+      for (let c = 0; c < numConductors; c++) {
+        // Offset perpendicular to path
+        const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
+        const perpendicular = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+
+        let offsetAmt = 0;
+        if (numConductors === 3) {
+          offsetAmt = (c - 1) * conductorSpacing;
+        }
+
+        const cp1 = p1.clone().addScaledVector(perpendicular, offsetAmt);
+        const cp2 = p2.clone().addScaledVector(perpendicular, offsetAmt);
+
+        // Midpoint coordinate with parabolic sag
+        const midPoint = new THREE.Vector3()
+          .addVectors(cp1, cp2)
+          .multiplyScalar(0.5);
+        midPoint.y -= sags; // lower the height in the middle to represent gravity curve sag
+
+        // Build Quadratic Bezier curve
+        const curve = new THREE.QuadraticBezierCurve3(cp1, midPoint, cp2);
+
+        // Render 3D solid core wire and glowing sleeve using highly robust segmented cylinders
+        const segmentsCount = 12;
+        const points = curve.getPoints(segmentsCount);
+        for (let i = 0; i < points.length - 1; i++) {
+          const pA = points[i];
+          const pB = points[i+1];
+          const segmentDist = pA.distanceTo(pB);
+          const segmentMid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+          const segmentDir = new THREE.Vector3().subVectors(pB, pA).normalize();
+
+          // Core cylinder segment
+          const coreGeo = new THREE.CylinderGeometry(coreRadius, coreRadius, segmentDist, 5, 1);
+          const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+          coreMesh.position.copy(segmentMid);
+          coreMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          this.contentGroup.add(coreMesh);
+
+          // Glow cylinder segment
+          const glowGeo = new THREE.CylinderGeometry(glowRadius, glowRadius, segmentDist, 5, 1);
+          const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+          glowMesh.position.copy(segmentMid);
+          glowMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
+          this.contentGroup.add(glowMesh);
+        }
+
+        // Add small animated electron pulse particle traveling along the conductor curve segment
+        const pulseGeo = new THREE.SphereGeometry((isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5, 8, 8);
+        const pulseMat = new THREE.MeshBasicMaterial({
+          color: 0xFFFF00, // Energized golden-yellow pulse to pop against the green glow
+          transparent: true,
+          opacity: 0.95
+        });
+        const pulse = new THREE.Mesh(pulseGeo, pulseMat);
+        
+        // Seed initial location
+        const tSeed = Math.random();
+        const pulsePt = curve.getPoint(tSeed);
+        pulse.position.copy(pulsePt);
+
+        this.contentGroup.add(pulse);
+
+        this.conductorPulses.push({
+          mesh: pulse,
+          curve,
+          progress: tSeed,
+          speed: 0.003,
+        });
       }
-
-      const cp1 = p1.clone().addScaledVector(perpendicular, offsetAmt);
-      const cp2 = p2.clone().addScaledVector(perpendicular, offsetAmt);
-
-      // Midpoint coordinate with parabolic sag
-      const midPoint = new THREE.Vector3()
-        .addVectors(cp1, cp2)
-        .multiplyScalar(0.5);
-      midPoint.y -= sags; // lower the height in the middle to represent gravity curve sag
-
-      // Build Quadratic Bezier curve
-      const curve = new THREE.QuadraticBezierCurve3(cp1, midPoint, cp2);
-
-      // Render 3D solid core wire and glowing sleeve using highly robust segmented cylinders
-      const segmentsCount = 12;
-      const points = curve.getPoints(segmentsCount);
-      for (let i = 0; i < points.length - 1; i++) {
-        const pA = points[i];
-        const pB = points[i+1];
-        const segmentDist = pA.distanceTo(pB);
-        const segmentMid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
-        const segmentDir = new THREE.Vector3().subVectors(pB, pA).normalize();
-
-        // Core cylinder segment
-        const coreGeo = new THREE.CylinderGeometry(coreRadius, coreRadius, segmentDist, 5, 1);
-        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-        coreMesh.position.copy(segmentMid);
-        coreMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
-        this.contentGroup.add(coreMesh);
-
-        // Glow cylinder segment
-        const glowGeo = new THREE.CylinderGeometry(glowRadius, glowRadius, segmentDist, 5, 1);
-        const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-        glowMesh.position.copy(segmentMid);
-        glowMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDir);
-        this.contentGroup.add(glowMesh);
-      }
-
-      // Add small animated electron pulse particle traveling along the conductor curve
-      const pulseGeo = new THREE.SphereGeometry((isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5, 8, 8);
-      const pulseMat = new THREE.MeshBasicMaterial({
-        color: 0xFFFF00, // Energized golden-yellow pulse to pop against the green glow
-        transparent: true,
-        opacity: 0.95
-      });
-      const pulse = new THREE.Mesh(pulseGeo, pulseMat);
-      
-      // Seed initial location
-      const tSeed = Math.random();
-      const pulsePt = curve.getPoint(tSeed);
-      pulse.position.copy(pulsePt);
-
-      this.contentGroup.add(pulse);
-
-      // Register animation handler in pulse loop
-      let animProgress = tSeed;
-      const animateConductorPulse = () => {
-        if (!this.renderer && !this.map) return; // Cleanup boundary
-        
-        animProgress += 0.003;
-        if (animProgress > 1.0) animProgress = 0.0;
-        
-        const pt = curve.getPoint(animProgress);
-        pulse.position.copy(pt);
-        
-        requestAnimationFrame(animateConductorPulse);
-      };
-      
-      // Delay launch to stagger electrons
-      setTimeout(() => {
-        animateConductorPulse();
-      }, c * 300);
     }
   }
 

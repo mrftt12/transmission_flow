@@ -4,6 +4,7 @@ import json
 import sys
 
 # Helper to load multiconductor if needed
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     import multiconductor
 except ImportError:
@@ -183,6 +184,14 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
     if bus_geo is None and isinstance(net, dict):
         bus_geo = net.get("bus_geodata")
 
+    line_geo = getattr(net, "line_geodata", None)
+    if line_geo is None:
+        line_geo = getattr(net, "line_geo", None)
+    if line_geo is None and isinstance(net, dict):
+        line_geo = net.get("line_geodata")
+        if line_geo is None:
+            line_geo = net.get("line_geo")
+
     # Helper to get lat/lng for a bus ID
     def get_coords(bid):
         if bus_geo is not None:
@@ -197,14 +206,15 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             x = coords.get("x") or coords.get("lng") or coords.get("lon") or coords.get("longitude")
                             y = coords.get("y") or coords.get("lat") or coords.get("latitude")
                             if x is not None and y is not None:
-                                return float(x), float(y)
+                                  return float(x), float(y)
             # If pandas df
             else:
                 try:
                     import pandas as pd
                     if isinstance(bus_geo, pd.DataFrame):
                         for key in [bid, extract_scalar(bid), str(bid)]:
-                            if key in bus_geo.index:
+                            has_key = key in bus_geo.index.levels[0] if isinstance(bus_geo.index, pd.MultiIndex) else key in bus_geo.index
+                            if has_key:
                                 row = bus_geo.loc[key]
                                 if isinstance(row, pd.DataFrame):
                                     row = row.iloc[0]
@@ -215,6 +225,28 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                                     return float(row[x_col]), float(row[y_col])
                 except Exception:
                     pass
+        return None
+
+    # Helper to get coordinates list for a line ID
+    def get_line_coords(line_idx):
+        if line_geo is not None:
+            try:
+                import pandas as pd
+                if isinstance(line_geo, pd.DataFrame):
+                    for key in [line_idx, extract_scalar(line_idx), str(line_idx)]:
+                        has_key = key in line_geo.index.levels[0] if isinstance(line_geo.index, pd.MultiIndex) else key in line_geo.index
+                        if has_key:
+                            row = line_geo.loc[key]
+                            if isinstance(row, pd.DataFrame):
+                                row = row.iloc[0]
+                            # Check for 'Geometry' or 'coords' or similar
+                            for col in ['Geometry', 'coords', 'geometry']:
+                                if col in row:
+                                    geom = row[col]
+                                    if isinstance(geom, (list, tuple)) and len(geom) >= 2:
+                                        return [{"lat": float(pt[1]), "lng": float(pt[0])} for pt in geom]
+            except Exception:
+                pass
         return None
 
     # Construct buses list
@@ -318,7 +350,9 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
 
     # 2. Extract lines
     lines = []
-    lines_df = getattr(net, "line", None) or (net.get("line") if isinstance(net, dict) else None)
+    lines_df = getattr(net, "line", None)
+    if lines_df is None and isinstance(net, dict):
+        lines_df = net.get("line")
     if lines_df is not None:
         try:
             import pandas as pd
@@ -341,6 +375,7 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             continue
                         seen_lines.add(lid)
 
+                        line_coords = get_line_coords(idx)
                         lines.append({
                             "id": lid,
                             "from_bus": f"BUS_{from_val}",
@@ -348,7 +383,8 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
                             "name": str(row.get("name") or f"Line {line_id_scalar}"),
                             "r_pu": float(row.get("r_ohm_per_km") or row.get("r_pu") or 0.05) / 100.0, # Approximate pu
                             "x_pu": float(row.get("x_ohm_per_km") or row.get("x_pu") or 0.15) / 100.0,
-                            "length_km": float(row.get("length_km") or 10.0)
+                            "length_km": float(row.get("length_km") or 10.0),
+                            "coordinates": line_coords
                         })
                     except Exception as row_err:
                         print(f"[WARN] Failed to parse individual line row {idx}: {row_err}")
@@ -369,7 +405,9 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
 
     # 3. Extract loads
     loads = []
-    loads_df = getattr(net, "load", None) or (net.get("load") if isinstance(net, dict) else None)
+    loads_df = getattr(net, "load", None)
+    if loads_df is None and isinstance(net, dict):
+        loads_df = net.get("load")
     if loads_df is not None:
         try:
             import pandas as pd
@@ -414,7 +452,9 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
 
     # 4. Extract generators (gens and ext_grids)
     generators = []
-    gens_df = getattr(net, "gen", None) or (net.get("gen") if isinstance(net, dict) else None)
+    gens_df = getattr(net, "gen", None)
+    if gens_df is None and isinstance(net, dict):
+        gens_df = net.get("gen")
     if gens_df is not None:
         try:
             import pandas as pd
@@ -465,7 +505,9 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
             })
 
     # Ext grid is slack bus
-    ext_df = getattr(net, "ext_grid", None) or (net.get("ext_grid") if isinstance(net, dict) else None)
+    ext_df = getattr(net, "ext_grid", None)
+    if ext_df is None and isinstance(net, dict):
+        ext_df = net.get("ext_grid")
     if ext_df is not None:
         try:
             import pandas as pd
@@ -507,7 +549,9 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
 
     # 5. Extract transformers
     transformers = []
-    trafos_df = getattr(net, "trafo", None) or (net.get("trafo") if isinstance(net, dict) else None)
+    trafos_df = getattr(net, "trafo", None)
+    if trafos_df is None and isinstance(net, dict):
+        trafos_df = net.get("trafo")
     if trafos_df is not None:
         try:
             import pandas as pd
@@ -573,28 +617,51 @@ def parse_unpickled_net(net, file_id="IEEE_NETWORK"):
     }
 
 
+def clean_nans(obj):
+    if isinstance(obj, dict):
+        return {k: clean_nans(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [clean_nans(v) for v in obj]
+    elif isinstance(obj, float) and obj != obj:
+        return None
+    return obj
+
+
 def main():
     print("----------------------------------------")
     print("[IEEE GRID CONVERTER] Starting conversion...")
     
     app_dir = os.path.dirname(__file__)
+    repo_dir = os.path.dirname(os.path.dirname(app_dir))
+    networks_dir = os.path.join(repo_dir, "networks")
     
-    # 1. Look for custom pkl files in backend/app/
-    pkl_files = [f for f in os.listdir(app_dir) if f.endswith(".pkl")]
+    # Scan committed fallbacks in backend/app/ and source models in networks/.
+    pkl_targets = []
+    
+    if os.path.exists(app_dir):
+        for f in os.listdir(app_dir):
+            if f.endswith(".pkl"):
+                pkl_targets.append((os.path.join(app_dir, f), f))
+                
+    if os.path.exists(networks_dir):
+        for f in os.listdir(networks_dir):
+            if f.endswith(".pkl"):
+                # Avoid duplicates
+                if not any(t[1] == f for t in pkl_targets):
+                    pkl_targets.append((os.path.join(networks_dir, f), f))
     
     converted_any = False
     
-    for pkl_name in pkl_files:
-        pkl_path = os.path.join(app_dir, pkl_name)
+    for pkl_path, pkl_name in pkl_targets:
         file_id = os.path.splitext(pkl_name)[0].upper()
         json_path = os.path.join(app_dir, f"{os.path.splitext(pkl_name)[0]}.json")
         
-        print(f"Found pickle network file: {pkl_name}")
+        print(f"Found pickle network file: {pkl_name} at {pkl_path}")
         try:
             with open(pkl_path, "rb") as f:
                 net = pickle.load(f)
             
-            project_obj = parse_unpickled_net(net, file_id)
+            project_obj = clean_nans(parse_unpickled_net(net, file_id))
             with open(json_path, "w") as f:
                 json.dump(project_obj, f, indent=2)
                 

@@ -1,93 +1,23 @@
-import { Injectable, signal, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { GridStateService } from './grid-state.service';
+import type { Project, ProjectData, SimulationResult } from '../models/grid.models';
 
-export interface Bus {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  base_kv: number;
-  type: 'slack' | 'pq' | 'pv';
-  v_mag?: number; // Solved or current voltage in p.u.
-  v_ang?: number; // Solved or current angle in degrees
-  lat?: number;
-  lng?: number;
-  substation_id?: string;
-  substation_name?: string;
-  sc_ka?: number;
-  sc_mva?: number;
-}
-
-export interface Generator {
-  id: string;
-  bus_id: string;
-  name: string;
-  p_mw: number;
-  q_mvar: number;
-  v_set_pu: number;
-}
-
-export interface Load {
-  id: string;
-  bus_id: string;
-  name: string;
-  p_mw: number;
-  q_mvar: number;
-}
-
-export interface Line {
-  id: string;
-  from_bus: string;
-  to_bus: string;
-  name: string;
-  r_pu: number;
-  x_pu: number;
-  length_km: number;
-  solved_p_flow?: number; // Solved flow in MW
-  solved_q_flow?: number; // Solved flow in MVAR
-}
-
-export interface Transformer {
-  id: string;
-  from_bus: string;
-  to_bus: string;
-  name: string;
-  r_pu: number;
-  x_pu: number;
-  tap: number;
-  solved_p_flow?: number;
-  solved_q_flow?: number;
-}
-
-export interface ProjectData {
-  buses: Bus[];
-  generators: Generator[];
-  loads: Load[];
-  lines: Line[];
-  transformers: Transformer[];
-}
-
-export interface Project {
-  id: string;
-  name: string;
-  description: string;
-  updatedAt: string;
-  createdAt: string;
-  data: ProjectData;
-}
+export type {
+  Bus,
+  Generator,
+  Line,
+  Load,
+  Project,
+  ProjectData,
+  SimulationResult,
+  Transformer,
+} from '../models/grid.models';
 
 export interface GenericResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
-}
-
-export interface SimulationResult {
-  losses_mw: number;
-  residual: number;
-  busResults: { id: string; v_mag: number; v_ang: number; sc_ka?: number; sc_mva?: number }[];
-  lineResults?: { id: string; p_flow: number; q_flow: number }[];
-  transformerResults?: { id: string; p_flow: number; q_flow: number }[];
 }
 
 export interface JobStatusResponse {
@@ -102,14 +32,14 @@ export interface JobStatusResponse {
 })
 export class ProjectService {
   private http = inject(HttpClient);
+  private gridState = inject(GridStateService);
 
-  // Active loaded project
-  activeProject = signal<Project | null>(null);
-  projectsList = signal<Project[]>([]);
-  isLoadingProjects = signal<boolean>(false);
-  isSimulating = signal<boolean>(false);
-  simResults = signal<SimulationResult | null>(null);
-  simLogs = signal<string[]>([]);
+  readonly activeProject = this.gridState.activeProject;
+  readonly isSimulating = this.gridState.isSimulating;
+  readonly simResults = this.gridState.simulationResults;
+  readonly simLogs = this.gridState.simulationLogs;
+  readonly projectsList = signal<Project[]>([]);
+  readonly isLoadingProjects = signal(false);
 
   constructor() {
     this.loadInitialProjects();
@@ -122,7 +52,7 @@ export class ProjectService {
         if (res.success && res.data) {
           this.projectsList.set(res.data);
           if (res.data.length > 0 && !this.activeProject()) {
-            this.activeProject.set(res.data[0]);
+            this.gridState.setActiveProject(res.data[0]);
           }
         }
         this.isLoadingProjects.set(false);
@@ -136,9 +66,7 @@ export class ProjectService {
   selectProject(projectId: string) {
     const project = this.projectsList().find(p => p.id === projectId);
     if (project) {
-      this.activeProject.set(project);
-      this.simResults.set(null);
-      this.simLogs.set([]);
+      this.gridState.setActiveProject(project);
     }
   }
 
@@ -175,7 +103,7 @@ export class ProjectService {
       next: (res) => {
         if (res.success && res.data) {
           this.projectsList.update(list => [res.data as Project, ...list]);
-          this.activeProject.set(res.data);
+          this.gridState.setActiveProject(res.data);
         }
       }
     });
@@ -201,7 +129,7 @@ export class ProjectService {
           this.projectsList.update(list => list.filter(p => p.id !== projectId));
           if (this.activeProject()?.id === projectId) {
             const remaining = this.projectsList();
-            this.activeProject.set(remaining.length > 0 ? remaining[0] : null);
+            this.gridState.setActiveProject(remaining.length > 0 ? remaining[0] : null);
           }
         }
       }
@@ -211,20 +139,21 @@ export class ProjectService {
   updateProjectData(data: ProjectData, save = true) {
     const active = this.activeProject();
     if (!active) return;
-    const updated = { ...active, data, updatedAt: new Date().toISOString() };
-    this.activeProject.set(updated);
+    this.gridState.replaceTopology(data);
     if (save) {
       this.saveActiveProject();
     }
   }
 
   // Triggering simulations asynchronously
-  runAnalysis(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency', params: Record<string, number> = {}) {
+  runAnalysis(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency' | 'threephase-powerflow', params: Record<string, number> = {}) {
     const active = this.activeProject();
     if (!active) return;
 
-    this.isSimulating.set(true);
-    this.simLogs.set([`[INFO] Packaging power grid model...`, `[INFO] Sending grid configuration to API server...`]);
+    this.gridState.beginSimulation([
+      `[INFO] Packaging power grid model...`,
+      `[INFO] Sending grid configuration to API server...`,
+    ]);
 
     const endpoint = `/api/v1/analysis/${type}`;
     const payload = {
@@ -235,136 +164,126 @@ export class ProjectService {
 
     this.http.post<GenericResponse<{ job_id: string }>>(endpoint, payload).subscribe({
       next: (res) => {
+        if (this.activeProject()?.id !== active.id) return;
+
         if (res.success && res.data?.job_id) {
           const jobId = res.data.job_id;
-          this.simLogs.update(logs => [...logs, `[TASK] Simulation job created on server. ID: ${jobId}`, `[TASK] Polling job execution queue...`]);
-          this.pollJobStatus(jobId);
+          this.gridState.appendSimulationLogs(
+            `[TASK] Simulation job created on server. ID: ${jobId}`,
+            `[TASK] Polling job execution queue...`,
+          );
+          this.pollJobStatus(jobId, active.id);
         } else {
-          this.isSimulating.set(false);
-          this.simLogs.update(logs => [...logs, `[ERROR] Server rejected job configuration: ${res.error || 'Unknown'}`]);
+          this.gridState.setSimulationRunning(false);
+          this.gridState.appendSimulationLogs(
+            `[ERROR] Server rejected job configuration: ${res.error || 'Unknown'}`,
+          );
         }
       },
       error: (err: Error) => {
-        this.isSimulating.set(false);
-        this.simLogs.update(logs => [...logs, `[ERROR] Connection failed: ${err.message}`]);
+        if (this.activeProject()?.id !== active.id) return;
+
+        this.gridState.setSimulationRunning(false);
+        this.gridState.appendSimulationLogs(`[ERROR] Connection failed: ${err.message}`);
       }
     });
   }
 
-  private pollJobStatus(jobId: string) {
+  private pollJobStatus(jobId: string, projectId: string) {
     let attempts = 0;
     const maxAttempts = 20;
 
     const pollInterval = setInterval(() => {
+      if (this.activeProject()?.id !== projectId) {
+        clearInterval(pollInterval);
+        return;
+      }
+
       attempts++;
       this.http.get<GenericResponse<JobStatusResponse>>(`/api/v1/analysis/${jobId}/status`).subscribe({
         next: (statusRes) => {
+          if (this.activeProject()?.id !== projectId) {
+            clearInterval(pollInterval);
+            return;
+          }
+
           if (statusRes.success && statusRes.data) {
             const status = statusRes.data.status;
             const message = statusRes.data.message || '';
             const logsList = statusRes.data.logs || [];
 
             if (logsList && logsList.length > 0) {
-              this.simLogs.set(logsList);
+              this.gridState.setSimulationLogs(logsList);
             } else if (message) {
-              this.simLogs.update(logs => [...logs, `[TASK] ${message}`]);
+              this.gridState.appendSimulationLogs(`[TASK] ${message}`);
             }
 
             if (status === 'completed') {
               clearInterval(pollInterval);
               if (!logsList || logsList.length === 0) {
-                this.simLogs.update(logs => [...logs, `[INFO] Solver converged successfully in ${attempts * 0.5} seconds.`, `[DATA] Downloading simulation results...`]);
+                this.gridState.appendSimulationLogs(
+                  `[INFO] Solver converged successfully in ${attempts * 0.5} seconds.`,
+                  `[DATA] Downloading simulation results...`,
+                );
               } else {
-                this.simLogs.update(logs => [...logs, `[DATA] Downloading simulation results...`]);
+                this.gridState.appendSimulationLogs(`[DATA] Downloading simulation results...`);
               }
-              this.retrieveJobResults(jobId);
+              this.retrieveJobResults(jobId, projectId);
+              return;
             } else if (status === 'failed') {
               clearInterval(pollInterval);
-              this.isSimulating.set(false);
-              this.simLogs.update(logs => [...logs, `[ERROR] Solver encountered a singular matrix or failed to converge.`]);
+              this.gridState.setSimulationRunning(false);
+              this.gridState.appendSimulationLogs(
+                `[ERROR] Solver encountered a singular matrix or failed to converge.`,
+              );
+              return;
             }
           }
 
           if (attempts >= maxAttempts) {
             clearInterval(pollInterval);
-            this.isSimulating.set(false);
-            this.simLogs.update(logs => [...logs, `[ERROR] Simulation timed out. Please check grid connections.`]);
+            this.gridState.setSimulationRunning(false);
+            this.gridState.appendSimulationLogs(
+              `[ERROR] Simulation timed out. Please check grid connections.`,
+            );
           }
         },
         error: () => {
           clearInterval(pollInterval);
-          this.isSimulating.set(false);
-          this.simLogs.update(logs => [...logs, `[ERROR] Lost connection during job status polling.`]);
+          if (this.activeProject()?.id !== projectId) return;
+
+          this.gridState.setSimulationRunning(false);
+          this.gridState.appendSimulationLogs(
+            `[ERROR] Lost connection during job status polling.`,
+          );
         }
       });
     }, 1000);
   }
 
-  private retrieveJobResults(jobId: string) {
+  private retrieveJobResults(jobId: string, projectId: string) {
     this.http.get<GenericResponse<SimulationResult>>(`/api/v1/analysis/${jobId}/results`).subscribe({
       next: (res) => {
-        this.isSimulating.set(false);
+        if (this.activeProject()?.id !== projectId) return;
+
         if (res.success && res.data) {
           const results = res.data;
-          this.simResults.set(results);
-          this.simLogs.update(logs => [...logs, `[INFO] Power flow resolved. Total Grid Loss: ${results.losses_mw.toFixed(2)} MW.`, `[INFO] Results updated in editor workspace.`]);
-
-          // Apply calculated voltages/flows to active project
-          const active = this.activeProject();
-          if (active && results.busResults) {
-            const updatedBuses = active.data.buses.map(bus => {
-              const matchedResult = results.busResults.find(r => r.id === bus.id);
-              if (matchedResult) {
-                return {
-                  ...bus,
-                  v_mag: matchedResult.v_mag,
-                  v_ang: matchedResult.v_ang,
-                  sc_ka: matchedResult.sc_ka,
-                  sc_mva: matchedResult.sc_mva
-                };
-              }
-              return bus;
-            });
-
-            const updatedLines = active.data.lines.map(line => {
-              const matchedResult = results.lineResults?.find(r => r.id === line.id);
-              if (matchedResult) {
-                return {
-                  ...line,
-                  solved_p_flow: matchedResult.p_flow,
-                  solved_q_flow: matchedResult.q_flow
-                };
-              }
-              return line;
-            });
-
-            const updatedTransformers = active.data.transformers.map(transformer => {
-              const matchedResult = results.transformerResults?.find(r => r.id === transformer.id);
-              if (matchedResult) {
-                return {
-                  ...transformer,
-                  solved_p_flow: matchedResult.p_flow,
-                  solved_q_flow: matchedResult.q_flow
-                };
-              }
-              return transformer;
-            });
-
-            this.activeProject.set({
-              ...active,
-              data: {
-                ...active.data,
-                buses: updatedBuses,
-                lines: updatedLines,
-                transformers: updatedTransformers
-              }
-            });
-          }
+          this.gridState.applySimulationResults(results);
+          this.gridState.appendSimulationLogs(
+            `[INFO] Power flow resolved. Total Grid Loss: ${results.losses_mw.toFixed(2)} MW.`,
+            `[INFO] Results updated in editor workspace.`,
+          );
+        } else {
+          this.gridState.setSimulationRunning(false);
         }
       },
       error: () => {
-        this.isSimulating.set(false);
-        this.simLogs.update(logs => [...logs, `[ERROR] Failed to fetch solver results from endpoint.`]);
+        if (this.activeProject()?.id !== projectId) return;
+
+        this.gridState.setSimulationRunning(false);
+        this.gridState.appendSimulationLogs(
+          `[ERROR] Failed to fetch solver results from endpoint.`,
+        );
       }
     });
   }

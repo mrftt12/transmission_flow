@@ -14,8 +14,9 @@ const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 
-// Parse JSON requests
-app.use(express.json());
+// Bundled grid models exceed Express's 100 KB default JSON limit. Keep the
+// larger allowance scoped to API requests and bounded above current models.
+app.use('/api/v1', express.json({ limit: '5mb' }));
 
 interface BusModel {
   id: string;
@@ -154,7 +155,20 @@ try {
 interface SimulationResult {
   losses_mw: number;
   residual: number;
-  busResults: { id: string; v_mag: number; v_ang: number }[];
+  busResults: {
+    id: string;
+    v_mag: number;
+    v_ang: number;
+    sc_ka?: number;
+    sc_mva?: number;
+    vm_a?: number;
+    vm_b?: number;
+    vm_c?: number;
+    va_a?: number;
+    va_b?: number;
+    va_c?: number;
+    imbalance_percent?: number;
+  }[];
   lineResults?: { id: string; p_flow: number; q_flow: number }[];
   transformerResults?: { id: string; p_flow: number; q_flow: number }[];
 }
@@ -533,6 +547,29 @@ app.post('/api/v1/analysis/:type', (req, res) => {
             ...r,
             v_mag: r.v_mag ? r.v_mag + (1.0 - r.v_mag) * 0.4 : 1.01
           }));
+        }
+
+        // If three-phase unbalanced powerflow, simulate phase imbalances
+        if (type === 'threephase-powerflow') {
+          results.busResults = results.busResults.map(r => {
+            const v = r.v_mag || 1.0;
+            const busNum = parseInt(r.id.replace(/\D/g, '') || '0');
+            const vm_a = v + 0.008 * Math.sin(busNum * 1.5);
+            const vm_b = v - 0.012 * Math.cos(busNum * 2.1);
+            const vm_c = v + 0.004 * Math.sin(busNum * 0.7);
+            const imbalance = Math.max(Math.abs(vm_a - v), Math.abs(vm_b - v), Math.abs(vm_c - v)) / v * 100;
+            return {
+              ...r,
+              v_mag: v,
+              vm_a: parseFloat(vm_a.toFixed(4)),
+              vm_b: parseFloat(vm_b.toFixed(4)),
+              vm_c: parseFloat(vm_c.toFixed(4)),
+              va_a: r.v_ang || 0.0,
+              va_b: (r.v_ang || 0.0) - 120.0,
+              va_c: (r.v_ang || 0.0) + 120.0,
+              imbalance_percent: parseFloat(imbalance.toFixed(2))
+            };
+          });
         }
 
         // If short circuit, calculate custom high fault current outputs

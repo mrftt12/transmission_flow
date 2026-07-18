@@ -4,9 +4,39 @@ import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { ProjectService, Bus, Generator, Load, Line, Transformer } from '../../services/project.service';
+import { GridStateService } from '../../services/grid-state.service';
 import { AuthService } from '../../services/auth.service';
 import { Theme } from '../../services/theme';
 import { SpatialViewComponent } from './spatial-view';
+
+const VOLTAGE_CLASS_COLORS = [
+  '#56B4E9',
+  '#E69F00',
+  '#009E73',
+  '#CC79A7',
+  '#F0E442',
+  '#0072B2',
+  '#D55E00',
+  '#8B5CF6',
+] as const;
+
+interface SldPoint {
+  x: number;
+  y: number;
+}
+
+interface SldLineRoute {
+  points: SldPoint[];
+  pointString: string;
+  midpoint: SldPoint;
+  tangent: SldPoint;
+  routed: boolean;
+}
+
+interface AxisTransform {
+  scale: number;
+  offset: number;
+}
 
 @Component({
   selector: 'app-editor',
@@ -26,7 +56,7 @@ import { SpatialViewComponent } from './spatial-view';
           <div>
             <h1 class="text-xs font-mono text-app-muted uppercase tracking-widest leading-none">Power System Workspace</h1>
             <div class="flex items-center gap-2 mt-1">
-              <span class="text-sm font-bold text-app-text-bright uppercase tracking-tight">{{ projectService.activeProject()?.name || 'Loading Grid...' }}</span>
+              <span class="text-sm font-bold text-app-text-bright uppercase tracking-tight">{{ gridState.activeProject()?.name || 'Loading Grid...' }}</span>
               <span class="px-1.5 py-0.5 bg-[#4f98a3]/10 border border-[#4f98a3]/30 rounded text-[9px] text-[#4f98a3] font-mono font-medium uppercase">
                 Active System
               </span>
@@ -173,8 +203,54 @@ import { SpatialViewComponent } from './spatial-view';
               <button (click)="zoomSld(1.2)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">+</button>
               <button (click)="zoomSld(0.8)" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer font-bold">-</button>
               <button (click)="resetSldView()" class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer text-[8px]">Reset</button>
+              <button
+                (click)="toggleSldLabels()"
+                [attr.aria-pressed]="!showSldLabels()"
+                [title]="showSldLabels() ? 'Hide SLD labels' : 'Show SLD labels'"
+                class="px-1.5 py-0.5 bg-gray-800 hover:bg-[#4f98a3] hover:text-gray-900 rounded cursor-pointer text-[8px]"
+                id="toggle-sld-labels-btn"
+              >
+                {{ showSldLabels() ? 'Hide Labels' : 'Show Labels' }}
+              </button>
               <span class="ml-auto text-white font-bold">{{ (sldZoom() * 100).toFixed(0) }}%</span>
             </div>
+            @if (sldLineGeometryStats().routed > 0) {
+              <div
+                id="line-geometry-status"
+                class="flex items-center justify-between gap-4 border-t border-gray-800 pt-1.5 text-[8px] tracking-[0.12em]"
+                [attr.data-routed-lines]="sldLineGeometryStats().routed"
+                [attr.data-total-lines]="sldLineGeometryStats().total"
+              >
+                <span class="text-gray-500">LINE GEO</span>
+                <span class="font-bold text-[#7BC2CC]">
+                  {{ sldLineGeometryStats().routed }} / {{ sldLineGeometryStats().total }}
+                </span>
+              </div>
+            }
+            @if (isThreePhaseDistributionGrid()) {
+              <section
+                class="mt-0.5 border-t border-gray-800 pt-2 max-w-60"
+                id="voltage-class-legend"
+                aria-label="Voltage class legend"
+              >
+                <div class="mb-1.5 text-[8px] font-bold tracking-[0.16em] text-gray-300">VOLTAGE CLASS</div>
+                <div class="flex flex-wrap gap-x-3 gap-y-1.5">
+                  @for (voltageClass of voltageClasses(); track voltageClass.kv) {
+                    <div
+                      class="flex items-center gap-1.5 text-[8px] text-gray-300"
+                      [attr.data-voltage-class]="voltageClass.value"
+                    >
+                      <span
+                        class="h-2 w-2 shrink-0 rounded-full border border-white/25 shadow-[0_0_5px_currentColor]"
+                        [style.background-color]="voltageClass.color"
+                        [style.color]="voltageClass.color"
+                      ></span>
+                      <span>{{ voltageClass.label }}</span>
+                    </div>
+                  }
+                </div>
+              </section>
+            }
           </div>
 
           <!-- Interactive Power Grid SVG -->
@@ -192,25 +268,43 @@ import { SpatialViewComponent } from './spatial-view';
             aria-label="Power Grid Interactive Canvas"
           >
             <!-- A wrapper <g> to apply zoom and translate transforms -->
-            <g [attr.transform]="'translate(' + sldPanX() + ',' + sldPanY() + ') scale(' + sldZoom() + ')'">
+            <g
+              [attr.transform]="'translate(' + sldPanX() + ',' + sldPanY() + ') scale(' + sldZoom() + ')'"
+              [class.sld-labels-hidden]="!showSldLabels()"
+              id="sld-canvas-content"
+            >
             
             <!-- Grid Lines Connections -->
             @for (line of activeData().lines; track line.id) {
-              <g (click)="selectElement($event, 'line', line.id)" class="group cursor-pointer">
-                @if (getBusCoords(line.from_bus) && getBusCoords(line.to_bus)) {
-                  @let from = getBusCoords(line.from_bus)!;
-                  @let to = getBusCoords(line.to_bus)!;
+              @let route = sldLineRoutes().get(line.id);
+              <g
+                (click)="selectElement($event, 'line', line.id)"
+                class="group cursor-pointer"
+                [attr.data-line-id]="line.id"
+                [attr.data-voltage-class]="getLineVoltageClass(line)"
+                [attr.data-line-geometry]="route?.routed ? 'stored' : 'fallback'"
+              >
+                @if (route) {
+                  @let lineColor = getLineStroke(line);
                   <!-- Hover active indicator -->
-                  <line 
-                    [attr.x1]="from.x" [attr.y1]="from.y" 
-                    [attr.x2]="to.x" [attr.y2]="to.y" 
+                  <polyline
+                    [attr.points]="route.pointString"
                     stroke="transparent" stroke-width="12"
+                    fill="none"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    [attr.data-line-routed]="route.routed"
                   />
-                  <line 
-                    [attr.x1]="from.x" [attr.y1]="from.y" 
-                    [attr.x2]="to.x" [attr.y2]="to.y" 
-                    [attr.stroke]="selectedId() === line.id ? '#4f98a3' : '#325055'" 
-                    [attr.stroke-width]="selectedId() === line.id ? 3 : 2" 
+                  <polyline
+                    [attr.points]="route.pointString"
+                    [attr.stroke]="lineColor"
+                    [attr.stroke-width]="selectedId() === line.id ? 4 : 2"
+                    [attr.opacity]="selectedId() === line.id ? 1 : 0.92"
+                    data-line-conductor="true"
+                    [attr.data-line-routed]="route.routed"
+                    fill="none"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
                     class="transition-all"
                     [attr.stroke-dasharray]="line.solved_p_flow && line.solved_p_flow > 0 ? '4' : 'none'"
                   />
@@ -218,19 +312,15 @@ import { SpatialViewComponent } from './spatial-view';
                   <!-- Flow direction indicator -->
                   @if (line.solved_p_flow && line.solved_p_flow !== 0) {
                     @let flowVal = line.solved_p_flow;
-                    @let dirX = to.x - from.x;
-                    @let dirY = to.y - from.y;
-                    @let midX = from.x + dirX / 2;
-                    @let midY = from.y + dirY / 2;
                     <!-- Arrow symbol -->
                     <polygon 
-                      [attr.points]="getArrowPoints(midX, midY, dirX, dirY)"
-                      fill="#4f98a3"
+                      [attr.points]="getArrowPoints(route.midpoint.x, route.midpoint.y, route.tangent.x, route.tangent.y)"
+                      [attr.fill]="lineColor"
                     />
                     <text 
-                      [attr.x]="midX + 10" 
-                      [attr.y]="midY - 10" 
-                      fill="#4f98a3" 
+                      [attr.x]="route.midpoint.x + 10"
+                      [attr.y]="route.midpoint.y - 10"
+                      [attr.fill]="lineColor"
                       class="text-[9px] font-mono font-bold"
                     >
                       {{ flowVal.toFixed(1) }} MW
@@ -311,7 +401,12 @@ import { SpatialViewComponent } from './spatial-view';
             <!-- Bus Bars nodes -->
             @for (bus of activeData().buses; track bus.id) {
               @let coords = getBusCoords(bus.id)!;
-              <g class="cursor-pointer">
+              @let busColor = getBusFill(bus);
+              <g
+                class="cursor-pointer"
+                [attr.data-bus-id]="bus.id"
+                [attr.data-voltage-class]="getBusVoltageClass(bus)"
+              >
                 <!-- Interactive drag area (transparent overlay) -->
                 <rect 
                   [attr.x]="coords.x - 30" 
@@ -325,40 +420,86 @@ import { SpatialViewComponent } from './spatial-view';
                   (click)="selectElement($event, 'bus', bus.id)"
                 />
                 
-                <!-- Bus Bar Rectangle visual -->
-                <rect 
-                  [attr.x]="coords.x - 24" 
-                  [attr.y]="coords.y - 2" 
-                  width="48" 
-                  height="4" 
-                  [attr.fill]="selectedId() === bus.id ? '#4f98a3' : '#E0E0E0'"
-                  [attr.stroke]="selectedId() === bus.id ? 'rgba(79,152,163,0.5)' : 'none'"
-                  stroke-width="2"
-                  class="transition-all"
-                />
-                
+                <!-- Dense networks use compact illuminated sphere symbols. -->
+                @if (useSphericalBusSymbols()) {
+                  <g data-bus-symbol="sphere" pointer-events="none">
+                    @if (selectedId() === bus.id) {
+                      <circle
+                        [attr.cx]="coords.x"
+                        [attr.cy]="coords.y"
+                        r="8"
+                        fill="none"
+                        stroke="#BFF8FF"
+                        stroke-width="1.25"
+                        opacity="0.9"
+                      />
+                    }
+                    <circle
+                      [attr.cx]="coords.x"
+                      [attr.cy]="coords.y"
+                      r="5.5"
+                      [attr.fill]="busColor"
+                      [attr.stroke]="selectedId() === bus.id ? '#F4FEFF' : '#071014'"
+                      [attr.stroke-width]="selectedId() === bus.id ? 2 : 1.25"
+                    />
+                    <circle
+                      [attr.cx]="coords.x - 1.8"
+                      [attr.cy]="coords.y - 1.8"
+                      r="1.5"
+                      fill="#FFFFFF"
+                      opacity="0.72"
+                    />
+                  </g>
+                } @else {
+                  <rect
+                    [attr.x]="coords.x - 24"
+                    [attr.y]="coords.y - 2"
+                    width="48"
+                    height="4"
+                    [attr.fill]="busColor"
+                    [attr.stroke]="selectedId() === bus.id ? '#BFF8FF' : 'none'"
+                    [attr.stroke-width]="selectedId() === bus.id ? 2 : 0"
+                    data-bus-symbol="bar"
+                    class="transition-all"
+                  />
+                }
+
                 <!-- Bus Label -->
-                <text 
-                  [attr.x]="coords.x" 
-                  [attr.y]="coords.y + 14" 
-                  fill="#ffffff" 
-                  class="text-[9px] font-bold text-center font-mono uppercase tracking-wider" 
-                  text-anchor="middle"
-                >
-                  {{ bus.id }}
-                </text>
-                
-                <!-- Calculated Volts visual flag -->
-                @if (bus.v_mag !== undefined) {
+                @if (!isThreePhaseGrid()) {
                   <text 
                     [attr.x]="coords.x" 
-                    [attr.y]="coords.y - 8" 
-                    [attr.fill]="bus.v_mag < 0.95 ? '#ffb040' : (bus.v_mag > 1.05 ? '#ff5f5f' : '#22dae3')"
-                    class="text-[8px] font-mono font-bold" 
+                    [attr.y]="coords.y + 14"
+                    fill="#ffffff"
+                    class="text-[9px] font-bold text-center font-mono uppercase tracking-wider"
                     text-anchor="middle"
                   >
-                    {{ bus.v_mag.toFixed(3) }} pu
+                    {{ bus.id }}
                   </text>
+                }
+
+                <!-- Calculated Volts visual flag -->
+                @if (bus.v_mag !== undefined || bus.vm_a !== undefined) {
+                  @if (isThreePhaseGrid()) {
+                    <text
+                      [attr.x]="coords.x"
+                      [attr.y]="coords.y - 8"
+                      fill="#22dae3"
+                      class="text-[7.5px] font-mono font-bold"
+                      text-anchor="middle"
+                    >
+                      {{ bus.vm_a?.toFixed(3) ?? bus.v_mag?.toFixed(3) }}/{{ bus.vm_b?.toFixed(3) ?? bus.v_mag?.toFixed(3) }}/{{ bus.vm_c?.toFixed(3) ?? bus.v_mag?.toFixed(3) }} pu
+                    </text>
+                  } @else if (bus.v_mag !== undefined) {
+                    <text
+                      [attr.x]="coords.x"
+                      [attr.y]="coords.y - 8"
+                      [attr.fill]="bus.v_mag < 0.95 ? '#ffb040' : (bus.v_mag > 1.05 ? '#ff5f5f' : '#22dae3')"
+                      class="text-[8px] font-mono font-bold"
+                      text-anchor="middle"
+                    >
+                      {{ bus.v_mag.toFixed(3) }} pu
+                    </text>
+                  }
                 }
               </g>
             }
@@ -464,10 +605,10 @@ import { SpatialViewComponent } from './spatial-view';
                 <div class="space-y-3">
                   <button 
                     (click)="runSolver('powerflow')"
-                    [disabled]="projectService.isSimulating()"
+                    [disabled]="gridState.isSimulating()"
                     class="w-full py-2 bg-[#4f98a3] hover:bg-[#3d7f8a] disabled:opacity-50 text-[#0A0C0E] text-[10px] uppercase font-bold tracking-wider rounded-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    @if (projectService.isSimulating()) {
+                    @if (gridState.isSimulating()) {
                       <svg class="animate-spin h-3 w-3 text-[#0A0C0E]" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -479,8 +620,16 @@ import { SpatialViewComponent } from './spatial-view';
                   </button>
 
                   <button 
+                    (click)="runSolver('threephase-powerflow')"
+                    [disabled]="gridState.isSimulating()"
+                    class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    Three-Phase Unbalanced Flow
+                  </button>
+
+                  <button 
                     (click)="runSolver('opf')"
-                    [disabled]="projectService.isSimulating()"
+                    [disabled]="gridState.isSimulating()"
                     class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
                   >
                     Optimal Power Flow (OPF)
@@ -488,7 +637,7 @@ import { SpatialViewComponent } from './spatial-view';
 
                   <button 
                     (click)="runSolver('short-circuit')"
-                    [disabled]="projectService.isSimulating()"
+                    [disabled]="gridState.isSimulating()"
                     class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
                   >
                     Short-Circuit Analysis
@@ -496,7 +645,7 @@ import { SpatialViewComponent } from './spatial-view';
 
                   <button 
                     (click)="runSolver('contingency')"
-                    [disabled]="projectService.isSimulating()"
+                    [disabled]="gridState.isSimulating()"
                     class="w-full py-2 bg-gray-900 border border-gray-800 text-[10px] uppercase font-bold tracking-wider rounded-md text-[#4f98a3] hover:bg-gray-800 hover:border-gray-700 transition-all cursor-pointer"
                   >
                     N-1 Contingency Analysis
@@ -564,6 +713,37 @@ import { SpatialViewComponent } from './spatial-view';
                           </div>
                         </div>
 
+                        @if (bus.vm_a !== undefined || bus.imbalance_percent !== undefined) {
+                          <div class="p-2.5 bg-blue-950/20 border border-[#4f98a3]/20 rounded-lg space-y-2 mt-2">
+                            <div class="flex items-center gap-1">
+                              <div class="text-[8px] text-[#4f98a3] uppercase font-mono font-bold tracking-wider">Three-Phase Voltages</div>
+                            </div>
+                            <div class="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
+                              <div>
+                                <div class="text-[7px] text-gray-500 uppercase">Phase A</div>
+                                <div class="text-white mt-0.5">{{ bus.vm_a?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-gray-400">{{ bus.va_a?.toFixed(1) }}°</div>
+                              </div>
+                              <div>
+                                <div class="text-[7px] text-gray-500 uppercase">Phase B</div>
+                                <div class="text-white mt-0.5">{{ bus.vm_b?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-gray-400">{{ bus.va_b?.toFixed(1) }}°</div>
+                              </div>
+                              <div>
+                                <div class="text-[7px] text-gray-500 uppercase">Phase C</div>
+                                <div class="text-white mt-0.5">{{ bus.vm_c?.toFixed(3) }} pu</div>
+                                <div class="text-[8px] text-gray-400">{{ bus.va_c?.toFixed(1) }}°</div>
+                              </div>
+                            </div>
+                            @if (bus.imbalance_percent !== undefined) {
+                              <div class="pt-1.5 border-t border-gray-800/80 flex justify-between items-center text-[9px] font-mono">
+                                <span class="text-gray-500 uppercase">Phase Imbalance</span>
+                                <span class="text-white font-bold">{{ bus.imbalance_percent.toFixed(2) }}%</span>
+                              </div>
+                            }
+                          </div>
+                        }
+
                         @if (bus.sc_ka !== undefined && bus.sc_mva !== undefined) {
                           <div class="p-2.5 bg-yellow-950/20 border border-yellow-500/20 rounded-lg">
                             <div class="flex items-center gap-1 mb-1.5">
@@ -573,11 +753,11 @@ import { SpatialViewComponent } from './spatial-view';
                             <div class="grid grid-cols-2 gap-1.5 font-mono">
                               <div>
                                 <div class="text-[7px] text-gray-500 uppercase">Fault Current</div>
-                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_ka?.toFixed(2) }} <span class="text-[9px] font-normal text-gray-400">kA</span></div>
+                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_ka.toFixed(2) }} <span class="text-[9px] font-normal text-gray-400">kA</span></div>
                               </div>
                               <div>
                                 <div class="text-[7px] text-gray-500 uppercase">Fault Power</div>
-                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_mva?.toFixed(1) }} <span class="text-[9px] font-normal text-gray-400">MVA</span></div>
+                                <div class="text-xs font-bold text-white mt-0.5">{{ bus.sc_mva.toFixed(1) }} <span class="text-[9px] font-normal text-gray-400">MVA</span></div>
                               </div>
                             </div>
                           </div>
@@ -702,10 +882,10 @@ import { SpatialViewComponent } from './spatial-view';
         <div class="w-72 border-r border-gray-800/80 p-4 flex flex-col overflow-hidden shrink-0">
           <div class="text-[10px] uppercase text-gray-500 font-bold mb-2 tracking-wider">Solver Logs</div>
           <div #logContainer class="flex-1 overflow-y-auto font-mono text-[9px] space-y-1 pr-1 text-gray-400 select-text scrollbar-thin">
-            @if (projectService.simLogs().length === 0) {
+            @if (gridState.simulationLogs().length === 0) {
               <p class="text-gray-600">[IDLE] Terminal waiting for simulator launch...</p>
             } @else {
-              @for (log of projectService.simLogs(); track $index) {
+              @for (log of gridState.simulationLogs(); track $index) {
                 <p [ngClass]="getLogClass(log)">
                   {{ log }}
                 </p>
@@ -721,10 +901,10 @@ import { SpatialViewComponent } from './spatial-view';
           <div class="flex-1 overflow-y-auto">
             <div class="flex items-center justify-between mb-2">
               <div class="text-[10px] uppercase text-gray-500 font-bold tracking-wider">Grid State Overview</div>
-              @if (projectService.simResults()) {
+              @if (gridState.simulationResults()) {
                 <div class="flex gap-4 text-[9px] font-mono text-[#4f98a3] font-bold">
-                  <span>LOSSES: {{ projectService.simResults()?.losses_mw?.toFixed(2) }} MW</span>
-                  <span>RESIDUAL: {{ projectService.simResults()?.residual?.toExponential(2) }}</span>
+                  <span>LOSSES: {{ gridState.simulationResults()?.losses_mw?.toFixed(2) }} MW</span>
+                  <span>RESIDUAL: {{ gridState.simulationResults()?.residual?.toExponential(2) }}</span>
                 </div>
               }
             </div>
@@ -802,13 +982,18 @@ import { SpatialViewComponent } from './spatial-view';
       </footer>
     </div>
   `,
-  styles: []
+  styles: [`
+    .sld-labels-hidden text {
+      display: none;
+    }
+  `]
 })
 export class EditorComponent {
   @ViewChild('canvasSvg') canvasSvg!: ElementRef<SVGElement>;
 
   authService = inject(AuthService);
   projectService = inject(ProjectService);
+  gridState = inject(GridStateService);
   theme = inject(Theme);
   private router = inject(Router);
 
@@ -816,6 +1001,7 @@ export class EditorComponent {
   sldPanX = signal<number>(0);
   sldPanY = signal<number>(0);
   sldZoom = signal<number>(1.0);
+  showSldLabels = signal<boolean>(true);
   isPanning = signal<boolean>(false);
   panStartX = 0;
   panStartY = 0;
@@ -835,6 +1021,10 @@ export class EditorComponent {
 
   toggleSouth() {
     this.southCollapsed.update(v => !v);
+  }
+
+  toggleSldLabels() {
+    this.showSldLabels.update(show => !show);
   }
 
   tolerance = '0.0001';
@@ -868,6 +1058,136 @@ export class EditorComponent {
       map.set(draggedId, { x: this.draggedX(), y: this.draggedY() });
     }
     return map;
+  });
+
+  private sldLineTransform = computed(() => {
+    const anchors = this.activeData().buses.filter((bus): bus is Bus & { lat: number; lng: number } =>
+      Number.isFinite(bus.lat) &&
+      Number.isFinite(bus.lng) &&
+      Number.isFinite(bus.x) &&
+      Number.isFinite(bus.y),
+    );
+
+    if (anchors.length < 2) return null;
+
+    const xTransform = this.fitAxisTransform(
+      anchors.map(bus => bus.lng),
+      anchors.map(bus => bus.x),
+    );
+    const yTransform = this.fitAxisTransform(
+      anchors.map(bus => bus.lat),
+      anchors.map(bus => bus.y),
+    );
+
+    return xTransform && yTransform ? { x: xTransform, y: yTransform } : null;
+  });
+
+  sldLineRoutes = computed(() => {
+    const routes = new Map<string, SldLineRoute>();
+    const busCoords = this.busCoordsMap();
+    const transform = this.sldLineTransform();
+
+    for (const line of this.activeData().lines) {
+      const from = busCoords.get(line.from_bus);
+      const to = busCoords.get(line.to_bus);
+      if (!from || !to) continue;
+
+      let points: SldPoint[] | null = null;
+      if (transform && Array.isArray(line.coordinates) && line.coordinates.length >= 2) {
+        const validCoordinates = line.coordinates.every(coordinate =>
+          Number.isFinite(coordinate?.lat) && Number.isFinite(coordinate?.lng),
+        );
+
+        if (validCoordinates) {
+          points = line.coordinates.map(coordinate => ({
+            x: transform.x.scale * coordinate.lng + transform.x.offset,
+            y: transform.y.scale * coordinate.lat + transform.y.offset,
+          }));
+
+          if (!points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) {
+            points = null;
+          }
+
+          if (points) {
+            const forwardError = this.pointDistance(points[0], from) +
+              this.pointDistance(points[points.length - 1], to);
+            const reverseError = this.pointDistance(points[0], to) +
+              this.pointDistance(points[points.length - 1], from);
+            if (reverseError < forwardError) points.reverse();
+
+            // Keep stored routes attached to live bus positions without distorting bends.
+            points[0] = { ...from };
+            points[points.length - 1] = { ...to };
+          }
+        }
+      }
+
+      routes.set(line.id, this.createSldLineRoute(points ?? [{ ...from }, { ...to }], points !== null));
+    }
+
+    return routes;
+  });
+
+  sldLineGeometryStats = computed(() => ({
+    routed: Array.from(this.sldLineRoutes().values()).filter(route => route.routed).length,
+    total: this.activeData().lines.length,
+  }));
+
+  useSphericalBusSymbols = computed(() => this.activeData().buses.length > 50);
+
+  private busById = computed(() => {
+    const map = new Map<string, Bus>();
+    for (const bus of this.activeData().buses) {
+      map.set(bus.id, bus);
+    }
+    return map;
+  });
+
+  voltageClasses = computed(() => {
+    const classes = Array.from(new Set(
+      this.activeData().buses
+        .map(bus => bus.base_kv)
+        .filter(baseKv => Number.isFinite(baseKv) && baseKv > 0),
+    )).sort((left, right) => left - right);
+
+    return classes.map((kv, index) => {
+      const value = this.formatVoltageClassValue(kv);
+      return {
+        kv,
+        value,
+        label: `${value} kV`,
+        color: this.getVoltageClassColorByIndex(index),
+      };
+    });
+  });
+
+  private voltageColorByKv = computed(() => new Map(
+    this.voltageClasses().map(voltageClass => [voltageClass.kv, voltageClass.color]),
+  ));
+
+  private threePhaseDistributionGrid = computed(() => {
+    const project = this.gridState.activeProject();
+    const buses = this.activeData().buses;
+    if (!project || buses.length === 0) return false;
+
+    const normalizedProjectId = project.id.toLowerCase();
+    const identity = `${normalizedProjectId} ${project.name}`.toLowerCase();
+    const hasKnownThreePhaseIdentity = normalizedProjectId === 'ieee_dataport_meshed' || [
+      'p3',
+      'threephase',
+      '3phase',
+      'ieee123',
+      'ieee9500',
+    ].some(marker => identity.includes(marker));
+    const hasCompletePhaseTelemetry = buses.some(bus =>
+      bus.vm_a !== undefined && bus.vm_b !== undefined && bus.vm_c !== undefined,
+    );
+    const distributionBusCount = buses.filter(bus =>
+      Number.isFinite(bus.base_kv) && bus.base_kv > 0 && bus.base_kv <= 35,
+    ).length;
+    const hasDistributionEvidence = distributionBusCount >= Math.ceil(buses.length / 2);
+
+    return (hasKnownThreePhaseIdentity || hasCompletePhaseTelemetry) && hasDistributionEvidence;
   });
 
   // Strongly typed selectors for properties form bindings
@@ -918,7 +1238,7 @@ export class EditorComponent {
 
     // Scroll to bottom of logs on update
     effect(() => {
-      this.projectService.simLogs();
+      this.gridState.simulationLogs();
       setTimeout(() => {
         const c = document.querySelector('.scrollbar-thin');
         if (c) c.scrollTop = c.scrollHeight;
@@ -927,8 +1247,76 @@ export class EditorComponent {
   }
 
   activeData() {
-    const p = this.projectService.activeProject();
-    return p ? p.data : { buses: [], generators: [], loads: [], lines: [], transformers: [] };
+    return this.gridState.topology();
+  }
+
+  isThreePhaseGrid(): boolean {
+    const p = this.gridState.activeProject();
+    if (!p) return false;
+    return p.id.toLowerCase().includes('p3') || 
+           p.id.toLowerCase().includes('threephase') ||
+           p.id.toLowerCase().includes('3phase') ||
+           p.id.toLowerCase().includes('ieee123') ||
+           p.id.toLowerCase().includes('ieee9500') ||
+           p.data.buses.some(b => b.vm_a !== undefined);
+  }
+
+  isThreePhaseDistributionGrid(): boolean {
+    return this.threePhaseDistributionGrid();
+  }
+
+  getBusVoltageClass(bus: Bus): string | null {
+    return Number.isFinite(bus.base_kv) && bus.base_kv > 0
+      ? this.formatVoltageClassValue(bus.base_kv)
+      : null;
+  }
+
+  getLineVoltageClass(line: Line): string | null {
+    const baseKv = this.getLineBaseKv(line);
+    return baseKv === null ? null : this.formatVoltageClassValue(baseKv);
+  }
+
+  getBusFill(bus: Bus): string {
+    if (this.isThreePhaseDistributionGrid()) {
+      return this.voltageColorByKv().get(bus.base_kv) ?? '#E0E0E0';
+    }
+    return this.selectedId() === bus.id ? '#4f98a3' : '#E0E0E0';
+  }
+
+  getLineStroke(line: Line): string {
+    if (this.isThreePhaseDistributionGrid()) {
+      const baseKv = this.getLineBaseKv(line);
+      return baseKv === null
+        ? '#325055'
+        : (this.voltageColorByKv().get(baseKv) ?? '#325055');
+    }
+    return this.selectedId() === line.id ? '#4f98a3' : '#325055';
+  }
+
+  private getLineBaseKv(line: Line): number | null {
+    const buses = this.busById();
+    const fromBaseKv = buses.get(line.from_bus)?.base_kv;
+    if (fromBaseKv !== undefined && Number.isFinite(fromBaseKv) && fromBaseKv > 0) {
+      return fromBaseKv;
+    }
+
+    const toBaseKv = buses.get(line.to_bus)?.base_kv;
+    return toBaseKv !== undefined && Number.isFinite(toBaseKv) && toBaseKv > 0
+      ? toBaseKv
+      : null;
+  }
+
+  private formatVoltageClassValue(baseKv: number): string {
+    return Number.parseFloat(baseKv.toPrecision(8)).toString();
+  }
+
+  private getVoltageClassColorByIndex(index: number): string {
+    if (index < VOLTAGE_CLASS_COLORS.length) {
+      return VOLTAGE_CLASS_COLORS[index];
+    }
+
+    const hue = Math.round((index * 137.508 + 25) % 360);
+    return `hsl(${hue} 78% 65%)`;
   }
 
   setTool(tool: 'pointer' | 'bus' | 'generator' | 'load' | 'line' | 'transformer') {
@@ -952,6 +1340,95 @@ export class EditorComponent {
 
   getDistance(p1: { x: number; y: number }, p2: { x: number; y: number }): number {
     return Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
+  }
+
+  private fitAxisTransform(rawValues: number[], canvasValues: number[]): AxisTransform | null {
+    const count = rawValues.length;
+    if (count < 2 || count !== canvasValues.length) return null;
+
+    const rawMin = Math.min(...rawValues);
+    const rawMax = Math.max(...rawValues);
+    const canvasMin = Math.min(...canvasValues);
+    const canvasMax = Math.max(...canvasValues);
+    const rawSpan = rawMax - rawMin;
+    const canvasSpan = canvasMax - canvasMin;
+    if (!Number.isFinite(rawSpan) || !Number.isFinite(canvasSpan) || rawSpan <= 1e-9 || canvasSpan <= 1e-9) {
+      return null;
+    }
+
+    const rawMean = rawValues.reduce((sum, value) => sum + value, 0) / count;
+    const canvasMean = canvasValues.reduce((sum, value) => sum + value, 0) / count;
+    let covariance = 0;
+    let variance = 0;
+    for (let index = 0; index < count; index += 1) {
+      const rawDelta = rawValues[index] - rawMean;
+      covariance += rawDelta * (canvasValues[index] - canvasMean);
+      variance += rawDelta * rawDelta;
+    }
+
+    if (!Number.isFinite(variance) || variance <= 1e-12) return null;
+    const scale = covariance / variance;
+    const offset = canvasMean - scale * rawMean;
+    if (!Number.isFinite(scale) || !Number.isFinite(offset) || Math.abs(scale) <= 1e-12) return null;
+
+    const squaredResidual = rawValues.reduce((sum, rawValue, index) => {
+      const residual = canvasValues[index] - (scale * rawValue + offset);
+      return sum + residual * residual;
+    }, 0);
+    const normalizedRmse = Math.sqrt(squaredResidual / count) / canvasSpan;
+    if (!Number.isFinite(normalizedRmse) || normalizedRmse > 0.12) return null;
+
+    return { scale, offset };
+  }
+
+  private pointDistance(left: SldPoint, right: SldPoint): number {
+    return Math.hypot(right.x - left.x, right.y - left.y);
+  }
+
+  private createSldLineRoute(points: SldPoint[], routed: boolean): SldLineRoute {
+    const segments = points.slice(1).map((point, index) => {
+      const start = points[index];
+      return {
+        start,
+        end: point,
+        length: this.pointDistance(start, point),
+      };
+    });
+    const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0);
+
+    let midpoint = { ...points[0] };
+    let tangent = { x: 0, y: 0 };
+    if (totalLength > 0) {
+      const halfway = totalLength / 2;
+      let traversed = 0;
+      const middleSegment = segments.find(segment => {
+        if (traversed + segment.length >= halfway) return true;
+        traversed += segment.length;
+        return false;
+      }) ?? segments[segments.length - 1];
+      const localDistance = halfway - traversed;
+      const ratio = middleSegment.length > 0 ? localDistance / middleSegment.length : 0;
+      midpoint = {
+        x: middleSegment.start.x + (middleSegment.end.x - middleSegment.start.x) * ratio,
+        y: middleSegment.start.y + (middleSegment.end.y - middleSegment.start.y) * ratio,
+      };
+      tangent = {
+        x: middleSegment.end.x - middleSegment.start.x,
+        y: middleSegment.end.y - middleSegment.start.y,
+      };
+    }
+
+    return {
+      points,
+      pointString: points.map(point => `${this.formatSldCoordinate(point.x)},${this.formatSldCoordinate(point.y)}`).join(' '),
+      midpoint,
+      tangent,
+      routed,
+    };
+  }
+
+  private formatSldCoordinate(value: number): string {
+    return Number.parseFloat(value.toFixed(4)).toString();
   }
 
   getArrowPoints(midX: number, midY: number, dirX: number, dirY: number): string {
@@ -1067,7 +1544,7 @@ export class EditorComponent {
       this.draggedBus.set(null);
       this.draggedBusId.set(null);
 
-      const parent = this.projectService.activeProject();
+      const parent = this.gridState.activeProject();
       if (parent) {
         const updatedBuses = parent.data.buses.map(b => {
           if (b.id === dragged.id) {
@@ -1157,7 +1634,7 @@ export class EditorComponent {
     const y = Math.round((event.clientY - rect.top - this.sldPanY()) / this.sldZoom());
 
     const active = this.activeTool();
-    const parent = this.projectService.activeProject();
+    const parent = this.gridState.activeProject();
     if (!parent) return;
 
     if (active === 'bus') {
@@ -1191,7 +1668,7 @@ export class EditorComponent {
       this.selectedType.set(type);
       this.activeTab.set('props');
     } else if (type === 'bus') {
-      const parent = this.projectService.activeProject();
+      const parent = this.gridState.activeProject();
       if (!parent) return;
 
       if (active === 'generator') {
@@ -1296,14 +1773,14 @@ export class EditorComponent {
   }
 
   onPropChange() {
-    const parent = this.projectService.activeProject();
+    const parent = this.gridState.activeProject();
     if (parent) {
       this.projectService.updateProjectData({ ...parent.data });
     }
   }
 
   deleteElement(type: string, id: string) {
-    const parent = this.projectService.activeProject();
+    const parent = this.gridState.activeProject();
     if (!parent) return;
 
     let { buses, generators, loads, lines, transformers } = parent.data;
@@ -1339,7 +1816,7 @@ export class EditorComponent {
     alert('Project model archived to central secure cloud backup.');
   }
 
-  runSolver(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency') {
+  runSolver(type: 'powerflow' | 'opf' | 'short-circuit' | 'contingency' | 'threephase-powerflow') {
     this.projectService.runAnalysis(type, {
       tolerance: parseFloat(this.tolerance),
       max_iterations: this.maxIterations

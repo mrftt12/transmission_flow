@@ -1,0 +1,5 @@
+{
+  "appId": "com.thtank.psuite",
+  "appName": "Power System Suite",
+  "webDir": "dist/app/browser"
+}

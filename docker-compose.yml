@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
@@ -32,6 +30,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - ./backend:/app
+      - ./networks:/networks:ro
     ports:
       - "8000:8000"
     environment:
@@ -52,12 +51,26 @@ services:
     command: celery -A app.worker.celery_app worker --loglevel=info
     volumes:
       - ./backend:/app
+      - ./networks:/networks:ro
     environment:
       - DATABASE_URL=postgresql+asyncpg://electrisim_user:electrisim_password@db/electrisim_db
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       - redis
       - db
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ece_angular_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - GOOGLE_MAPS_PLATFORM_KEY=${GOOGLE_MAPS_PLATFORM_KEY:-}
+    depends_on:
+      - api
 
 volumes:
   postgres_data:
