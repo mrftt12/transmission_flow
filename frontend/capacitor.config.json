@@ -1,0 +1,10 @@
+{
+  "appId": "com.thtank.tflow",
+  "appName": "tflow",
+  "webDir": "dist",
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false
+    }
+  }
+}
