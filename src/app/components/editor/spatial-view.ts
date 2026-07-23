@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GridStateService } from '../../services/grid-state.service';
 import type { Project } from '../../models/grid.models';
 import { finiteMetric, heatmapColor, type HeatmapMode, worstVoltageMetric } from './heatmap.utils';
+import { loadGoogleMapsApi } from './google-maps-loader';
 import {
   MAX_VOLTAGE_THICKNESS_SCALE,
   MIN_VOLTAGE_THICKNESS_SCALE,
@@ -49,6 +50,16 @@ const MAP_MIN_VOLTAGE_GEOMETRY_SCALE = 0.18;
 const MAP_NEUTRAL_VOLTAGE_GEOMETRY_SCALE = 1;
 const MAP_MAX_VOLTAGE_GEOMETRY_SCALE = 1.15;
 const MAP_MIN_OFF_MODE_LUMINANCE = 0.38;
+const WEB_MERCATOR_METERS_PER_PIXEL_AT_EQUATOR = 156543.03392;
+const MAP_POWER_LINE_HALF_WIDTH_PX = 0.65;
+const MAP_CABLE_HALF_WIDTH_PX = 0.45;
+const MAP_POWER_LINE_GLOW_RADIUS_PX = 1.2;
+const MAP_CABLE_GLOW_RADIUS_PX = 0.8;
+const MAP_CONDUCTOR_SPACING_PX = 1.15;
+const MAP_HIT_HALF_WIDTH_PX = 3.75;
+const MAP_HIT_CONDUCTOR_SPACING_PX = 1.5;
+const MAP_POWER_LINE_PULSE_RADIUS_PX = 1.4;
+const MAP_CABLE_PULSE_RADIUS_PX = 1;
 
 interface StreetViewPanoramaInstance {
   addListener(event: string, callback: () => void): void;
@@ -626,20 +637,24 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
   private async initView() {
     let key = this.getGoogleMapsKey();
 
-    // If no valid key is present locally, attempt to fetch from secure backend config
+    // Fetch browser runtime config first, then the static mobile config generated
+    // by scripts/cap-sync.sh when the app is running from a Capacitor origin.
     if (!key || key === 'YOUR_API_KEY' || key.length <= 10) {
-      try {
-        const response = await fetch('/api/v1/config');
-        if (response.ok) {
-          const config = await response.json();
-          if (config && config.GOOGLE_MAPS_PLATFORM_KEY) {
-            key = config.GOOGLE_MAPS_PLATFORM_KEY;
-            const customWindow = window as unknown as Record<string, string>;
-            customWindow['GOOGLE_MAPS_PLATFORM_KEY'] = key;
+      for (const configUrl of ['/api/v1/config', '/runtime-config.json']) {
+        try {
+          const response = await fetch(configUrl);
+          if (response.ok) {
+            const config = await response.json() as { GOOGLE_MAPS_PLATFORM_KEY?: unknown };
+            if (typeof config.GOOGLE_MAPS_PLATFORM_KEY === 'string' && config.GOOGLE_MAPS_PLATFORM_KEY.length > 10) {
+              key = config.GOOGLE_MAPS_PLATFORM_KEY;
+              const customWindow = window as unknown as Record<string, string>;
+              customWindow['GOOGLE_MAPS_PLATFORM_KEY'] = key;
+              break;
+            }
           }
+        } catch (err) {
+          console.warn(`Map configuration was unavailable from ${configUrl}:`, err);
         }
-      } catch (err) {
-        console.error('Failed to load secure map configuration:', err);
       }
     }
 
@@ -680,31 +695,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     }
 
     try {
-      await new Promise<void>((resolve, reject) => {
-        const existingScript = document.querySelector<HTMLScriptElement>('script[data-google-maps-loader]');
-        const handleLoad = () => {
-          const maps = (window as unknown as { google?: { maps?: Record<string, unknown> } }).google?.maps;
-          if (maps?.['importLibrary']) {
-            resolve();
-          } else {
-            reject(new Error('Google Maps loaded without importLibrary support.'));
-          }
-        };
-
-        if (existingScript) {
-          existingScript.addEventListener('load', handleLoad, { once: true });
-          existingScript.addEventListener('error', () => reject(new Error('Google Maps failed to load.')), { once: true });
-          return;
-        }
-
-        const script = document.createElement('script');
-        script.dataset['googleMapsLoader'] = 'true';
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&libraries=geometry&map_ids=1b10a91fa2c97df36bad631b`;
-        script.async = true;
-        script.onload = handleLoad;
-        script.onerror = () => reject(new Error('Google Maps failed to load.'));
-        document.head.appendChild(script);
-      });
+      await loadGoogleMapsApi(key);
 
       if (!this.destroyed) {
         await this.initializeGoogleMap();
@@ -1119,6 +1110,16 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
       return { lat: avgLat, lng: avgLng, zoom };
     }
     return { lat: ANCHOR_LAT, lng: ANCHOR_LNG, zoom: 15.5 };
+  }
+
+  private mapMetersPerPixelAtAnchor(): number {
+    const anchor = this.getAnchor();
+    const latitudeScale = Math.cos(anchor.lat * Math.PI / 180);
+    const metersPerPixel = WEB_MERCATOR_METERS_PER_PIXEL_AT_EQUATOR *
+      latitudeScale / Math.pow(2, anchor.zoom);
+    return Number.isFinite(metersPerPixel) && metersPerPixel > 0
+      ? metersPerPixel
+      : 1;
   }
 
   private getAssets(): InfrastructureAsset[] {
@@ -1949,18 +1950,22 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const triangleAssetIndices: number[] = [];
     const drawMetadata: BatchedLineDrawMetadata[] = [];
     const isRegionalGrid = this.normalizedProject()?.id !== 'WEST_COAST_GRID';
-    const scaleFactor = isRegionalGrid ? 140 : 8;
+    const metersPerPixel = this.mapMetersPerPixelAtAnchor();
 
     lines.forEach((line, assetIndex) => {
       const height = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
       const conductorCount = line.class === 'power_line' ? 3 : 1;
       const mapGeometryScale = this.assetMapGeometryScale(line);
-      const hitConductorSpacing = (line.class === 'power_line' ? 4.5 : 0) *
-        (isRegionalGrid ? 10 : 1.5);
-      const conductorSpacing = hitConductorSpacing * mapGeometryScale;
-      const baseCoreRadius = (line.class === 'power_line' ? 0.22 : 0.12) * scaleFactor;
-      const visualHalfWidth = baseCoreRadius * mapGeometryScale;
-      const hitHalfWidth = (line.class === 'power_line' ? 0.65 : 0.35) * scaleFactor;
+      const hitConductorSpacing = (line.class === 'power_line'
+        ? MAP_HIT_CONDUCTOR_SPACING_PX * metersPerPixel
+        : 0);
+      const conductorSpacing = (line.class === 'power_line'
+        ? MAP_CONDUCTOR_SPACING_PX * metersPerPixel * mapGeometryScale
+        : 0);
+      const visualHalfWidth = (line.class === 'power_line'
+        ? MAP_POWER_LINE_HALF_WIDTH_PX
+        : MAP_CABLE_HALF_WIDTH_PX) * metersPerPixel * mapGeometryScale;
+      const hitHalfWidth = MAP_HIT_HALF_WIDTH_PX * metersPerPixel;
       const renderColor = this.lineRenderColor(line);
       const color = new THREE.Color(renderColor);
       drawMetadata.push({
@@ -2079,7 +2084,7 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     // Determine if we are rendering a regional scale grid (like Hawaii/IEEE) vs a standard local grid
     const project = this.normalizedProject();
     const isRegionalGrid = project?.id !== 'WEST_COAST_GRID';
-    const scaleFactor = isRegionalGrid ? 140 : 8;
+    const metersPerPixel = this.mapMetersPerPixelAtAnchor();
 
     // Heights (Altitudes) based on class (scale up for regional view so they clear ground and are visible)
     const startHeight = (line.class === 'power_line' ? 22 : 11) * (isRegionalGrid ? 8 : 1);
@@ -2090,15 +2095,22 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
     const numConductors = line.class === 'power_line' ? 3 : 1; // 3-phase high voltage vs single distribution wire
     const voltageScale = this.assetVoltageScale(line);
     const mapGeometryScale = this.assetMapGeometryScale(line);
-    const hitConductorSpacing = (line.class === 'power_line' ? 4.5 : 0) *
-      (isRegionalGrid ? 10 : 1.5);
-    const conductorSpacing = hitConductorSpacing * mapGeometryScale; // horizontal separation
+    const hitConductorSpacing = (line.class === 'power_line'
+      ? MAP_HIT_CONDUCTOR_SPACING_PX * metersPerPixel
+      : 0);
+    const conductorSpacing = (line.class === 'power_line'
+      ? MAP_CONDUCTOR_SPACING_PX * metersPerPixel * mapGeometryScale
+      : 0);
     
-    // Define physical tube dimensions based on asset class and scale factor
+    // Keep visible geometry in a narrow screen-space range at the fitted zoom.
     const isPowerLine = line.class === 'power_line';
-    const coreRadius = (isPowerLine ? 0.22 : 0.12) * scaleFactor * mapGeometryScale;
-    const glowRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor * mapGeometryScale;
-    const hitRadius = (isPowerLine ? 0.65 : 0.35) * scaleFactor;
+    const coreRadius = (isPowerLine
+      ? MAP_POWER_LINE_HALF_WIDTH_PX
+      : MAP_CABLE_HALF_WIDTH_PX) * metersPerPixel * mapGeometryScale;
+    const glowRadius = (isPowerLine
+      ? MAP_POWER_LINE_GLOW_RADIUS_PX
+      : MAP_CABLE_GLOW_RADIUS_PX) * metersPerPixel * mapGeometryScale;
+    const hitRadius = MAP_HIT_HALF_WIDTH_PX * metersPerPixel;
 
     // Materials: Dark green core and vibrant neon-green glowing outer jacket
     const renderColor = this.lineRenderColor(line);
@@ -2225,7 +2237,9 @@ export class SpatialViewComponent implements OnInit, OnDestroy {
 
         // Add small animated electron pulse particle traveling along the conductor curve segment
         const pulseGeo = new THREE.SphereGeometry(
-          (isPowerLine ? 0.28 : 0.18) * scaleFactor * 1.5 * mapGeometryScale,
+          (isPowerLine
+            ? MAP_POWER_LINE_PULSE_RADIUS_PX
+            : MAP_CABLE_PULSE_RADIUS_PX) * metersPerPixel * mapGeometryScale,
           8,
           8,
         );

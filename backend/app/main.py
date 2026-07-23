@@ -2,8 +2,9 @@ import uuid
 import os
 import json
 import math
+import copy
 from typing import Any, Dict, List, Optional
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,16 +27,187 @@ def optional_positive_rating(value, missing_default):
         return None
     return parsed if math.isfinite(parsed) and parsed > 0 else None
 
+
+def multiconductor_bus_voltage_kv(bus_table, bus_index):
+    """Return one validated nominal voltage from a phase-indexed bus table."""
+    import pandas as pd
+
+    if "vn_kv" not in bus_table.columns:
+        raise ValueError("Multiconductor bus table is missing vn_kv")
+
+    try:
+        if isinstance(bus_table.index, pd.MultiIndex):
+            bus_level = "index" if "index" in bus_table.index.names else 0
+            values = bus_table.xs(bus_index, level=bus_level)["vn_kv"]
+        else:
+            values = bus_table.at[bus_index, "vn_kv"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(
+            f"Multiconductor bus {bus_index} has no nominal voltage"
+        ) from exc
+
+    if not isinstance(values, pd.Series):
+        values = pd.Series([values])
+    numeric_values = pd.to_numeric(values, errors="coerce")
+    finite_values = [
+        float(value)
+        for value in numeric_values
+        if math.isfinite(float(value)) and float(value) > 0
+    ]
+    if not finite_values:
+        raise ValueError(
+            f"Multiconductor bus {bus_index} has no positive finite nominal voltage"
+        )
+
+    voltage_kv = finite_values[0]
+    if any(
+        not math.isclose(value, voltage_kv, rel_tol=1e-9, abs_tol=1e-9)
+        for value in finite_values[1:]
+    ):
+        raise ValueError(
+            f"Multiconductor bus {bus_index} has inconsistent phase nominal voltages"
+        )
+    return voltage_kv
+
+
+def apply_balanced_phase_equivalent_results(multiconductor_net, balanced_net):
+    """Expose a converged balanced NR solution through the phase result contract."""
+    import numpy as np
+    import pandas as pd
+
+    phase_angle_offsets = {1: 0.0, 2: -120.0, 3: 120.0}
+    bus_rows = []
+    for bus_index in multiconductor_net.bus.index.get_level_values(0).unique():
+        if bus_index not in balanced_net.res_bus.index:
+            continue
+        voltage_pu = float(balanced_net.res_bus.at[bus_index, "vm_pu"])
+        angle_degree = float(balanced_net.res_bus.at[bus_index, "va_degree"])
+        for phase, angle_offset in phase_angle_offsets.items():
+            bus_rows.append(
+                {
+                    "index": bus_index,
+                    "phase": phase,
+                    "vm_pu": voltage_pu,
+                    "va_degree": angle_degree + angle_offset,
+                    "p_mw": np.nan,
+                    "q_mvar": np.nan,
+                    "imbalance_percent": 0.0,
+                }
+            )
+    bus_columns = [
+        "index",
+        "phase",
+        "vm_pu",
+        "va_degree",
+        "p_mw",
+        "q_mvar",
+        "imbalance_percent",
+    ]
+    multiconductor_net.res_bus = pd.DataFrame(
+        bus_rows, columns=bus_columns
+    ).set_index(["index", "phase"])
+
+    line_rows = []
+    for line_index, circuit in multiconductor_net.line.index:
+        if line_index not in balanced_net.res_line.index:
+            continue
+        result = balanced_net.res_line.loc[line_index]
+        line_rows.append(
+            {
+                "index": line_index,
+                "circuit": circuit,
+                "i_from_ka": float(result.get("i_from_ka", np.nan)),
+                "i_to_ka": float(result.get("i_to_ka", np.nan)),
+                "i_ka": max(
+                    float(result.get("i_from_ka", 0.0)),
+                    float(result.get("i_to_ka", 0.0)),
+                ),
+                "p_from_mw": float(result.get("p_from_mw", 0.0)) / 3.0,
+                "p_to_mw": float(result.get("p_to_mw", 0.0)) / 3.0,
+                "q_from_mvar": float(result.get("q_from_mvar", 0.0)) / 3.0,
+                "q_to_mvar": float(result.get("q_to_mvar", 0.0)) / 3.0,
+                "pl_mw": float(result.get("pl_mw", 0.0)) / 3.0,
+                "ql_mvar": float(result.get("ql_mvar", 0.0)) / 3.0,
+                "loading_percent": float(result.get("loading_percent", 0.0)),
+            }
+        )
+    line_columns = [
+        "index",
+        "circuit",
+        "i_from_ka",
+        "i_to_ka",
+        "i_ka",
+        "p_from_mw",
+        "p_to_mw",
+        "q_from_mvar",
+        "q_to_mvar",
+        "pl_mw",
+        "ql_mvar",
+        "loading_percent",
+    ]
+    multiconductor_net.res_line = pd.DataFrame(
+        line_rows, columns=line_columns
+    ).set_index(["index", "circuit"])
+
+    transformer_rows = []
+    if hasattr(multiconductor_net, "trafo1ph"):
+        for transformer_index, rows in multiconductor_net.trafo1ph.groupby(level=0):
+            if transformer_index not in balanced_net.res_trafo.index:
+                continue
+            result = balanced_net.res_trafo.loc[transformer_index]
+            hv_bus = balanced_net.trafo.at[transformer_index, "hv_bus"]
+            hv_rows = rows[
+                rows.index.get_level_values("bus") == hv_bus
+            ]
+            for _, bus, circuit in hv_rows.index:
+                transformer_rows.append(
+                    {
+                        "index": transformer_index,
+                        "bus": bus,
+                        "circuit": circuit,
+                        "p_mw": float(result.get("p_hv_mw", 0.0)) / 3.0,
+                        "q_mvar": float(result.get("q_hv_mvar", 0.0)) / 3.0,
+                        "pl_mw": float(result.get("pl_mw", 0.0)) / 3.0,
+                        "ql_mvar": float(result.get("ql_mvar", 0.0)) / 3.0,
+                        "loading_percent": float(
+                            result.get("loading_percent", 0.0)
+                        ),
+                    }
+                )
+    transformer_columns = [
+        "index",
+        "bus",
+        "circuit",
+        "p_mw",
+        "q_mvar",
+        "pl_mw",
+        "ql_mvar",
+        "loading_percent",
+    ]
+    multiconductor_net.res_trafo = pd.DataFrame(
+        transformer_rows, columns=transformer_columns
+    ).set_index(["index", "bus", "circuit"])
+
+
 app = FastAPI(
     title="ElectriSim Core API",
     description="Structured FastAPI Backend for Pandapower simulation and load flow diagnostics",
     version="1.0.0"
 )
 
-# CORS Configuration
+# Direct browser access is restricted to explicitly configured origins. The
+# deployed frontend normally reaches this service through its same-origin proxy.
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:4200",
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -131,6 +303,9 @@ class LoginRequest(BaseModel):
     email: str
     password: str
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
 # In-memory mock store
 projects_store: List[Dict[str, Any]] = [
     {
@@ -188,6 +363,21 @@ jobs_store: Dict[str, Dict[str, Any]] = {}
 def read_root():
     return {"message": "ElectriSim Fast API Active"}
 
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.get("/api/v1/health")
+def api_health():
+    return {"status": "ok"}
+
+@app.get("/api/v1/config")
+def public_config():
+    return {
+        "success": True,
+        "GOOGLE_MAPS_PLATFORM_KEY": os.getenv("GOOGLE_MAPS_PLATFORM_KEY", ""),
+    }
+
 @app.post("/api/v1/auth/login", response_model=ResponseEnvelope)
 def login(payload: LoginRequest):
     if payload.email and payload.password == "electrisim2026":
@@ -204,6 +394,13 @@ def login(payload: LoginRequest):
             }
         )
     return ResponseEnvelope(success=False, error="Invalid credentials or key mismatch.")
+
+@app.post("/api/v1/auth/forgot-password", response_model=ResponseEnvelope)
+def forgot_password(payload: ForgotPasswordRequest):
+    return ResponseEnvelope(
+        success=True,
+        data={"message": f"Reset instructions requested for {payload.email}."},
+    )
 
 @app.get("/api/v1/projects", response_model=ResponseEnvelope)
 def get_projects():
@@ -223,6 +420,14 @@ def create_or_update_project(project: ProjectSchema):
                 p.update(project.dict())
                 return ResponseEnvelope(success=True, data=p)
         raise HTTPException(status_code=404, detail="Project not found")
+
+@app.delete("/api/v1/projects", response_model=ResponseEnvelope)
+def delete_project(project_id: str = Query(alias="id")):
+    for index, project in enumerate(projects_store):
+        if project.get("id") == project_id:
+            projects_store.pop(index)
+            return ResponseEnvelope(success=True)
+    raise HTTPException(status_code=404, detail="Project not found")
 
 @app.post("/api/v1/analysis/{analysis_type}", response_model=ResponseEnvelope)
 def run_analysis(analysis_type: str, payload: Dict[str, Any]):
@@ -380,7 +585,8 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                 
             r_pu = float(tf.get("r_pu", 0.01))
             x_pu = float(tf.get("x_pu", 0.08))
-            tap = float(tf.get("tap", 1.0))
+            tap_value = tf.get("tap")
+            tap = float(tap_value) if tap_value is not None else 1.0
             
             sn_mva = positive_rating(tf.get("sn_mva"), 100.0, f"{tf.get('id')} sn_mva")
             df = positive_rating(tf.get("df"), 1.0, f"{tf.get('id')} df")
@@ -441,12 +647,28 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             import multiconductor.pycci.cci_powerflow as cci_powerflow
             
             net_mc = None
+            balanced_pickle_net = None
+            loaded_multiconductor_pickle = False
             if pkl_path:
                 logs.append(f"[INFO] Found matching pickle grid model: {os.path.basename(pkl_path)}")
                 try:
                     with open(pkl_path, "rb") as f:
                         net_mc = pickle.load(f)
-                    logs.append("[SUCCESS] Loaded network structure from pickle successfully.")
+                    if (
+                        not hasattr(net_mc, "bus")
+                        or not isinstance(net_mc.bus.index, pd.MultiIndex)
+                        or not hasattr(net_mc, "trafo1ph")
+                    ):
+                        logs.append(
+                            "[WARN] Matching pickle is a standard pandapower "
+                            "network. It will be used as the authoritative "
+                            "balanced phase-equivalent model."
+                        )
+                        balanced_pickle_net = net_mc
+                        net_mc = None
+                    else:
+                        loaded_multiconductor_pickle = True
+                        logs.append("[SUCCESS] Loaded network structure from pickle successfully.")
                 except Exception as pkl_err:
                     logs.append(f"[WARN] Failed to load pickle: {pkl_err}. Rebuilding from grid canvas...")
                     
@@ -484,7 +706,10 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     elif buses_list:
                         slack_bus_ids = [buses_list[0].get("id")]
                         
-                slack_indices = [bus_map[sid] for sid in slack_bus_ids if sid in bus_map]
+                slack_indices = [
+                    bus_map[slack_bus_ids[0]]
+                ] if slack_bus_ids and slack_bus_ids[0] in bus_map else []
+                ext_grid_buses = set()
                 
                 for gen in generators_list:
                     bus_id = gen.get("bus_id")
@@ -495,7 +720,7 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     q_mvar = float(gen.get("q_mvar", 15.0))
                     v_set_pu = float(gen.get("v_set_pu", 1.02))
                     
-                    if bus_idx in slack_indices:
+                    if bus_idx in slack_indices and bus_idx not in ext_grid_buses:
                         mc.create_ext_grid(
                             net_mc,
                             bus=bus_idx,
@@ -507,7 +732,8 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                             x_ohm=0.01,
                             name=gen.get("id")
                         )
-                    else:
+                        ext_grid_buses.add(bus_idx)
+                    elif bus_idx not in slack_indices:
                         mc.create_asymmetric_gen(
                             net_mc,
                             bus=bus_idx,
@@ -519,7 +745,7 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         )
                         
                 for s_idx in slack_indices:
-                    if not hasattr(net_mc, "ext_grid") or net_mc.ext_grid.empty or s_idx not in net_mc.ext_grid.bus.values:
+                    if s_idx not in ext_grid_buses:
                         mc.create_ext_grid(
                             net_mc,
                             bus=s_idx,
@@ -531,6 +757,7 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                             x_ohm=0.01,
                             name=f"ExtGrid_{s_idx}"
                         )
+                        ext_grid_buses.add(s_idx)
                         
                 # 3. Add Loads
                 for load in loads_list:
@@ -560,7 +787,9 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     r_pu = float(line.get("r_pu", 0.02))
                     x_pu = float(line.get("x_pu", 0.06))
                     
-                    from_kv = net_mc.bus.vn_kv.at[bus_map[from_id]]
+                    from_kv = multiconductor_bus_voltage_kv(
+                        net_mc.bus, bus_map[from_id]
+                    )
                     z_base = (from_kv ** 2) / 100.0
                     r_ohm_per_km = (r_pu * z_base) / max(0.01, length_km)
                     x_ohm_per_km = (x_pu * z_base) / max(0.01, length_km)
@@ -594,8 +823,8 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         
                     hv_bus = bus_map[from_id]
                     lv_bus = bus_map[to_id]
-                    hv_kv = net_mc.bus.vn_kv.at[hv_bus]
-                    lv_kv = net_mc.bus.vn_kv.at[lv_bus]
+                    hv_kv = multiconductor_bus_voltage_kv(net_mc.bus, hv_bus)
+                    lv_kv = multiconductor_bus_voltage_kv(net_mc.bus, lv_bus)
                     
                     if hv_kv < lv_kv:
                         hv_bus, lv_bus = lv_bus, hv_bus
@@ -603,9 +832,13 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         
                     r_pu = float(tf.get("r_pu", 0.01))
                     x_pu = float(tf.get("x_pu", 0.08))
-                    tap = float(tf.get("tap", 1.0))
+                    tap_value = tf.get("tap")
+                    tap = float(tap_value) if tap_value is not None else 1.0
                     
-                    from multiconductor.tools.network_converters import _ensure_trafo_type
+                    from multiconductor.tools.network_converters import (
+                        _ensure_trafo_type,
+                        _vector_group_from_connection,
+                    )
                     sn_mva = positive_rating(
                         tf.get("sn_mva"), 100.0, f"{tf.get('id')} sn_mva"
                     )
@@ -617,7 +850,7 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         vn_lv_kv=lv_kv,
                         vk_percent=x_pu * 100.0,
                         vkr_percent=r_pu * 100.0,
-                        vector_group="Yg-Yg",
+                        vector_group=_vector_group_from_connection("Yg-Yg"),
                         tap_pos=tap_pos,
                     )
                     mc.create_transformer_3ph(
@@ -629,13 +862,62 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         name=tf.get("id")
                     )
 
-            logs.append("[INFO] Running three-phase unbalanced Newton-Raphson CCI power flow solver...")
-            cci_powerflow.run_pf(
-                net_mc,
-                tol_vmag_pu=params.get("tolerance", 1e-5),
-                tol_vang_rad=params.get("tolerance", 1e-5),
-                MaxIter=params.get("max_iterations", 100)
-            )
+            bus_result_ids = {
+                index: bus_id for bus_id, index in bus_map.items()
+            }
+            line_result_ids = {
+                index: line.get("id", f"LINE_{index}")
+                for index, line in enumerate(lines_list)
+            }
+            transformer_result_ids = {
+                index: transformer.get("id", f"XFMR_{index}")
+                for index, transformer in enumerate(transformers_list)
+            }
+
+            if balanced_pickle_net is not None:
+                logs.append(
+                    "[INFO] Running the authoritative balanced pickle with "
+                    "the Newton-Raphson solver..."
+                )
+                empty_net = pp.create_empty_network()
+                for key, value in empty_net.items():
+                    if key not in balanced_pickle_net:
+                        balanced_pickle_net[key] = copy.deepcopy(value)
+                pp.runpp(
+                    balanced_pickle_net,
+                    tolerance_mva=params.get("tolerance", 1e-5),
+                    max_iteration=params.get("max_iterations", 100),
+                )
+                apply_balanced_phase_equivalent_results(
+                    net_mc, balanced_pickle_net
+                )
+                logs.append(
+                    "[SUCCESS] Authoritative balanced phase-equivalent "
+                    "numerical solve converged."
+                )
+            elif not loaded_multiconductor_pickle:
+                logs.append(
+                    "[INFO] The grid canvas contains balanced phase inputs. "
+                    "Running a balanced phase-equivalent Newton-Raphson solve..."
+                )
+                pp.runpp(
+                    net,
+                    tolerance_mva=params.get("tolerance", 1e-5),
+                    max_iteration=params.get("max_iterations", 100),
+                )
+                apply_balanced_phase_equivalent_results(net_mc, net)
+                logs.append(
+                    "[SUCCESS] Balanced phase-equivalent numerical solve "
+                    "converged with physical branch and transformer results."
+                )
+            else:
+                logs.append("[INFO] Running three-phase unbalanced Newton-Raphson CCI power flow solver...")
+                cci_powerflow.run_pf(
+                    net_mc,
+                    tol_vmag_pu=params.get("tolerance", 1e-5),
+                    tol_vang_rad=params.get("tolerance", 1e-5),
+                    MaxIter=params.get("max_iterations", 100)
+                )
             
             # Extract and format results
             bus_results = []
@@ -647,7 +929,9 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                     
                     bus_indices = sorted({idx[0] for idx in net_mc.res_bus.index})
                     for bus_idx in bus_indices:
-                        bus_id_str = f"BUS_{bus_idx}"
+                        bus_id_str = bus_result_ids.get(
+                            bus_idx, f"BUS_{bus_idx}"
+                        )
                         
                         vm_a = float(vm_w.at[bus_idx, 1]) if (vm_w is not None and 1 in vm_w.columns and not np.isnan(vm_w.at[bus_idx, 1])) else None
                         vm_b = float(vm_w.at[bus_idx, 2]) if (vm_w is not None and 2 in vm_w.columns and not np.isnan(vm_w.at[bus_idx, 2])) else None
@@ -741,7 +1025,9 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                         if np.isnan(p_flow): p_flow = 0.0
                         if np.isnan(q_flow): q_flow = 0.0
                         line_result = {
-                            "id": f"LINE_{line_idx}",
+                            "id": line_result_ids.get(
+                                line_idx, f"LINE_{line_idx}"
+                            ),
                             "p_flow": p_flow,
                             "q_flow": q_flow
                         }
@@ -781,7 +1067,9 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
                             if np.isnan(p_flow): p_flow = 0.0
                             if np.isnan(q_flow): q_flow = 0.0
                             tf_result = {
-                                "id": f"XFMR_{tf_idx}",
+                                "id": transformer_result_ids.get(
+                                    tf_idx, f"XFMR_{tf_idx}"
+                                ),
                                 "p_flow": p_flow,
                                 "q_flow": q_flow
                             }
@@ -1035,6 +1323,29 @@ def run_analysis(analysis_type: str, payload: Dict[str, Any]):
             raise ValueError(f"Unknown analysis type: {analysis_type}")
             
     except Exception as e:
+        if analysis_type == "threephase-powerflow":
+            logs.append(f"[ERROR] Three-phase numerical solver failed: {e}")
+            logs.append(
+                "[ERROR] No analytical substitute was returned because "
+                "phase telemetry must come from a numerical network solution."
+            )
+            jobs_store[job_id] = {
+                "id": job_id,
+                "type": analysis_type,
+                "status": "failed",
+                "progress": 100,
+                "message": str(e),
+                "results": {
+                    "losses_mw": 0.0,
+                    "residual": None,
+                    "busResults": [],
+                    "lineResults": [],
+                    "transformerResults": [],
+                },
+                "logs": logs,
+            }
+            return ResponseEnvelope(success=True, data={"job_id": job_id})
+
         # High fidelity fallback solver if pandapower execution / convergence fails
         logs.append(f"[WARN] Numerical solver exception: {str(e)}")
         logs.append("[WARN] Launching robust physical-analytical fallback solver...")

@@ -5,6 +5,8 @@ import {
   writeResponseToNodeResponse,
 } from '@angular/ssr/node';
 import express from 'express';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
@@ -12,7 +14,74 @@ import { execSync } from 'node:child_process';
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
-const angularApp = new AngularNodeAppEngine();
+const angularAllowedHosts = (process.env['NG_ALLOWED_HOSTS'] || 'localhost,127.0.0.1,*.run.app')
+  .split(',')
+  .map(host => host.trim())
+  .filter(Boolean);
+const angularApp = new AngularNodeAppEngine({
+  allowedHosts: angularAllowedHosts,
+  // Cloud Run's Google Front End validates and replaces these headers before
+  // forwarding requests to the container.
+  trustProxyHeaders: ['x-forwarded-host', 'x-forwarded-proto'],
+});
+const backendUrl = process.env['BACKEND_URL']?.replace(/\/+$/, '');
+const useLocalApiData = !backendUrl && process.env['SKIP_LOCAL_API_DATA'] !== 'true';
+
+const healthHandler: express.RequestHandler = (_req, res) => {
+  res.json({ status: 'ok' });
+};
+app.get('/health', healthHandler);
+app.get('/healthz', healthHandler);
+
+// Keep public browser configuration on the frontend service. All other API
+// requests are proxied to FastAPI when BACKEND_URL is configured in Cloud Run.
+app.get('/api/v1/config', (_req, res) => {
+  res.json({
+    success: true,
+    GOOGLE_MAPS_PLATFORM_KEY: process.env['GOOGLE_MAPS_PLATFORM_KEY'] || ''
+  });
+});
+
+if (backendUrl) {
+  const parsedBackendUrl = new URL(backendUrl);
+  if (!['http:', 'https:'].includes(parsedBackendUrl.protocol)) {
+    throw new Error('BACKEND_URL must use http or https');
+  }
+
+  console.log(`[STARTUP] Proxying /api/v1 requests to ${parsedBackendUrl.origin}`);
+  app.use('/api/v1', (req, res) => {
+    const target = new URL(req.originalUrl, `${backendUrl}/`);
+    const headers = { ...req.headers };
+    delete headers.host;
+    delete headers.connection;
+    headers['x-forwarded-host'] = req.get('host') || '';
+    headers['x-forwarded-proto'] = req.protocol;
+
+    const request = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const proxyRequest = request(target, { method: req.method, headers }, proxyResponse => {
+      res.status(proxyResponse.statusCode || 502);
+      for (const [name, value] of Object.entries(proxyResponse.headers)) {
+        if (value !== undefined && name !== 'connection' && name !== 'transfer-encoding') {
+          res.setHeader(name, value);
+        }
+      }
+      proxyResponse.pipe(res);
+    });
+
+    proxyRequest.setTimeout(900_000, () => {
+      proxyRequest.destroy(new Error('Backend request timed out'));
+    });
+    proxyRequest.on('error', error => {
+      console.error(`[PROXY] ${req.method} ${req.originalUrl} failed:`, error);
+      if (!res.headersSent) {
+        res.status(502).json({ success: false, error: 'Backend service unavailable.' });
+      } else {
+        res.end();
+      }
+    });
+    req.pipe(proxyRequest);
+  });
+}
 
 // Bundled grid models exceed Express's 100 KB default JSON limit. Keep the
 // larger allowance scoped to API requests and bounded above current models.
@@ -120,10 +189,15 @@ const activeProjects: Project[] = [
   }
 ];
 
-// Run Python converter script on startup to process any committed grid pickle files
+// Conversion is an explicit maintenance action. It must not mutate bundled
+// grid artifacts as a side effect of builds or ordinary server startup.
 try {
   const convertScriptPath = join(process.cwd(), 'backend/app/convert_pkl.py');
-  if (existsSync(convertScriptPath)) {
+  if (
+    useLocalApiData &&
+    process.env['RUN_GRID_CONVERTER_ON_STARTUP'] === 'true' &&
+    existsSync(convertScriptPath)
+  ) {
     console.log('[STARTUP] Invoking Python converter: backend/app/convert_pkl.py...');
     execSync('python3 backend/app/convert_pkl.py', { stdio: 'inherit' });
   }
@@ -134,7 +208,7 @@ try {
 // Dynamically scan and load all valid .json grid models from backend/app/
 try {
   const backendAppDir = join(process.cwd(), 'backend/app');
-  if (existsSync(backendAppDir)) {
+  if (useLocalApiData && existsSync(backendAppDir)) {
     const files = readdirSync(backendAppDir);
     for (const file of files) {
       if (file.endsWith('.json')) {
@@ -500,14 +574,6 @@ app.post('/api/v1/auth/login', (req, res) => {
 // POST /api/v1/auth/forgot-password
 app.post('/api/v1/auth/forgot-password', (req, res) => {
   res.json({ success: true, data: { message: 'Transmitted reset token successfully.' } });
-});
-
-// GET /api/v1/config - Expose public config keys securely at runtime
-app.get('/api/v1/config', (req, res) => {
-  res.json({
-    success: true,
-    GOOGLE_MAPS_PLATFORM_KEY: process.env['GOOGLE_MAPS_PLATFORM_KEY'] || ''
-  });
 });
 
 // GET /api/v1/projects - Retrieve active projects

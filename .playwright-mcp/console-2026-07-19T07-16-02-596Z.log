@@ -1,0 +1,10 @@
+[       4ms] [WARNING] Origin trial controlled feature not enabled: 'rewriter'. @ https://codepen.io/g2g/pen/rNRJBZg:1615
+[       4ms] [WARNING] Origin trial controlled feature not enabled: 'writer'. @ https://codepen.io/g2g/pen/rNRJBZg:1615
+[     478ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://codepen.io/editor/constants/addons/scss:0
+[    1205ms] [WARNING] <meta name="apple-mobile-web-app-capable" content="yes"> is deprecated. Please include <meta name="mobile-web-app-capable" content="yes"> @ https://codepen.io/g2g/pen/rNRJBZg:0
+[   13764ms] [WARNING] Image "us-interstate_5" could not be loaded. Please make sure you have added the image with map.addImage() or a "sprite" property in your style. You can provide missing images by listening for the "styleimagemissing" map event. @ https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js:41
+[   72416ms] [ERROR] SyntaxError: Unexpected token 'T', "TileServer"... is not valid JSON @ https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js:41
+[  218643ms] [ERROR] Access to XMLHttpRequest at 'https://public.codepenassets.com/css/normalize-5.0.0.min.css' from origin 'https://cdpn.io' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ https://cdpn.io/vii120/fullcpgrid/gbgKPYb:0
+[  218643ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://public.codepenassets.com/css/normalize-5.0.0.min.css:0
+[  218646ms] [ERROR] Access to XMLHttpRequest at 'https://public.codepenassets.com/css/normalize-5.0.0.min.css' from origin 'https://cdpn.io' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ https://cdpn.io/vii120/fullcpgrid/gbgKPYb:0
+[  218646ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://public.codepenassets.com/css/normalize-5.0.0.min.css:0

@@ -1,3 +1,5 @@
+# Local development stack. Production images and Cloud Run services are
+# built and deployed by deploy.sh.
 services:
   db:
     image: postgres:15-alpine
@@ -68,6 +70,7 @@ services:
       - "3000:3000"
     environment:
       - PORT=3000
+      - BACKEND_URL=http://api:8000
       - GOOGLE_MAPS_PLATFORM_KEY=${GOOGLE_MAPS_PLATFORM_KEY:-}
     depends_on:
       - api

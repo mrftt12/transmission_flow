@@ -1,0 +1,3 @@
+[    1211ms] [WARNING] An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing. @ https://sandcastle.cesium.com/templates/bucket.html:0
+[   48309ms] [WARNING] An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing. @ https://sandcastle.cesium.com/templates/bucket.html:0
+[   77308ms] [WARNING] An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing. @ https://sandcastle.cesium.com/templates/bucket.html:0

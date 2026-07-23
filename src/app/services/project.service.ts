@@ -242,7 +242,14 @@ export class ProjectService {
   }
 
   private cloneProjectData(data: ProjectData): ProjectData {
-    return JSON.parse(JSON.stringify(data)) as ProjectData;
+    const cloned = JSON.parse(JSON.stringify(data ?? {})) as Partial<ProjectData>;
+    return {
+      buses: cloned.buses ?? [],
+      generators: cloned.generators ?? [],
+      loads: cloned.loads ?? [],
+      lines: cloned.lines ?? [],
+      transformers: cloned.transformers ?? [],
+    };
   }
 
   private formatSaveError(error: unknown): string {

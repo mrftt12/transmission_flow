@@ -142,4 +142,22 @@ describe('ProjectService network persistence', () => {
     expect(service.activeProject()?.data.buses[0].name).toBe('Newer Edit');
     expect(service.hasUnsavedChanges()).toBe(true);
   });
+
+  it('normalizes missing equipment collections when selecting a saved project', () => {
+    const incompleteProject = {
+      ...PROJECT,
+      id: 'INCOMPLETE_GRID',
+      data: {
+        buses: PROJECT.data.buses,
+        generators: [],
+        loads: [],
+        lines: [],
+      },
+    } as unknown as Project;
+    service.projectsList.set([incompleteProject]);
+
+    expect(() => service.selectProject(incompleteProject.id)).not.toThrow();
+    expect(service.activeProject()?.data.transformers).toEqual([]);
+    expect(service.hasUnsavedChanges()).toBe(false);
+  });
 });

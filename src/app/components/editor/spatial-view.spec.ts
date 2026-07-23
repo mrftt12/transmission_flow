@@ -28,6 +28,7 @@ interface TestableSpatialView {
   getAssets(): TestAsset[];
   rootGroup: THREE.Group;
   buildGeospatialGridModel(): void;
+  mapMetersPerPixelAtAnchor(): number;
 }
 
 function makeBus(
@@ -151,6 +152,7 @@ describe('SpatialViewComponent voltage geometry', () => {
     const drawMetadata = conductor.userData['drawMetadata'] as TestDrawMetadata[];
     const lowMetadata = drawMetadata.find(metadata => metadata.id === 'LINE_0')!;
     const highMetadata = drawMetadata.find(metadata => metadata.id === 'LINE_1')!;
+    const metersPerPixel = component.mapMetersPerPixelAtAnchor();
     const batchedMeshes: THREE.Object3D[] = [];
     component.rootGroup.traverse(object => {
       if (object.name.startsWith('batched-grid-conductor')) batchedMeshes.push(object);
@@ -167,6 +169,10 @@ describe('SpatialViewComponent voltage geometry', () => {
     expect(lowMetadata.visualHalfWidth).toBeLessThan(highMetadata.visualHalfWidth / 4);
     expect(lowMetadata.conductorSpacing).toBeLessThan(highMetadata.conductorSpacing / 4);
     expect(lowMetadata.hitConductorSpacing).toBe(highMetadata.hitConductorSpacing);
+    expect(highMetadata.visualHalfWidth / metersPerPixel).toBeLessThanOrEqual(0.8);
+    expect(highMetadata.conductorSpacing / metersPerPixel).toBeLessThanOrEqual(1.4);
+    expect(highHitWidth / metersPerPixel).toBeLessThanOrEqual(8);
+    expect(highHitSpacing / metersPerPixel).toBeLessThanOrEqual(1.75);
     expect(new THREE.Color(lowMetadata.color).g).toBeLessThan(new THREE.Color(highMetadata.color).g);
     expect(lowWidth).toBeCloseTo(lowMetadata.visualHalfWidth * 2, 4);
     expect(highWidth).toBeCloseTo(highMetadata.visualHalfWidth * 2, 4);

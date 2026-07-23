@@ -1,0 +1,10 @@
+.env
+.env.*
+__pycache__
+**/__pycache__
+**/*.py[cod]
+**/*.nbc
+**/*.nbi
+**/.DS_Store
+Archive.zip
+app/test_*.py

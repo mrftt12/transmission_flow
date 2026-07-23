@@ -1,0 +1,2 @@
+[     552ms] TypeError: webVitals.getCLS is not a function
+    at script.onload (https://openicgc.github.io/:1405:19)
