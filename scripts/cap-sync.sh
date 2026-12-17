@@ -35,4 +35,4 @@ fi
 
 printf 'Synchronizing Capacitor%s...\n' "${1:+ ($1)}"
 "$CAPACITOR_CLI" sync "$@"
-"$CAPACITOR_CLI" doctor
+"$CAPACITOR_CLI" doctor "$@"
